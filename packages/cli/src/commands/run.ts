@@ -1,16 +1,18 @@
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
 import yaml from 'js-yaml';
 import {
   parseFlagdrillConfig,
   runDrill,
   computeScorecard,
+  determineExitCode,
   type DrillContext,
   type DrillResult,
 } from '@flagdrill/core';
 import { allDrills, getDrillById } from '@flagdrill/drills';
 import { FlagsmithAdminClient, loginToFlagsmith } from '@flagdrill/flagsmith-admin';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
+import type { FlagdrillRunReport } from '@flagdrill/report';
 
 export async function runCommand(options: {
   drill?: string;
@@ -68,7 +70,9 @@ export async function runCommand(options: {
       console.error(`Feature '${config.flagsmith.featureKey}' not found in project ${config.flagsmith.projectId}`);
       process.exit(2);
     }
-    const state = states.find((s) => (typeof s.feature === 'number' ? s.feature === feat.id : s.feature.id === feat.id));
+    const state = states.find((s) =>
+      typeof s.feature === 'number' ? s.feature === feat.id : s.feature.id === feat.id,
+    );
     if (!state) {
       console.error(`Feature state for '${config.flagsmith.featureKey}' not found in environment`);
       process.exit(2);
@@ -137,12 +141,7 @@ export async function runCommand(options: {
       process.stdout.write(`→ [${drill.id}] ${drill.description.slice(0, 50)}... `);
     }
 
-    const res = await runDrill(drill, ctx, {
-      onProgress: (ev) => {
-        // Optional verbose hook
-      },
-    });
-
+    const res = await runDrill(drill, ctx);
     results.push(res);
 
     if (!options.json) {
@@ -158,11 +157,23 @@ export async function runCommand(options: {
     }
   }
 
-  // ── 8. Output Results ──────────────────────────────────────────────────────
+  // ── 8. Persist Run Artifact (No Secrets) ───────────────────────────────────
   const scorecard = computeScorecard(results);
+  const runReport: FlagdrillRunReport = {
+    generatedAt: new Date().toISOString(),
+    targetBaseUrl: config.target.baseUrl,
+    featureKey: config.flagsmith.featureKey,
+    scorecard,
+    results,
+  };
 
+  const lastRunPath = resolve('.flagdrill/last-run.json');
+  mkdirSync(dirname(lastRunPath), { recursive: true });
+  writeFileSync(lastRunPath, JSON.stringify(runReport, null, 2), 'utf8');
+
+  // ── 9. Output Results ──────────────────────────────────────────────────────
   if (options.json) {
-    console.log(JSON.stringify({ scorecard, results }, null, 2));
+    console.log(JSON.stringify(runReport, null, 2));
   } else {
     console.log('\n━━━ Resilience Scorecard ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
     console.log(
@@ -179,15 +190,9 @@ export async function runCommand(options: {
       const hint = r.remediationHint.slice(0, 35);
       console.log(`${id} ${status} ${duration} ${errors} ${hint}`);
     }
-    console.log('─────────────────────────────────────────────────────────────────────────────\n');
+    console.log('─────────────────────────────────────────────────────────────────────────────');
+    console.log('Saved last run to .flagdrill/last-run.json. Run `flagdrill report` for HTML/JSON.\n');
   }
 
-  // Exit codes: 0 all passed, 1 at least one FAIL, 2 at least one ERROR
-  if (scorecard.errored > 0) {
-    process.exit(2);
-  } else if (scorecard.failed > 0) {
-    process.exit(1);
-  } else {
-    process.exit(0);
-  }
+  process.exit(determineExitCode(scorecard));
 }

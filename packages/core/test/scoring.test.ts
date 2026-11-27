@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculatePercentile, computeScorecard } from '../src/scoring.js';
+import { calculatePercentile, computeScorecard, determineExitCode } from '../src/scoring.js';
 import type { DrillResult } from '../src/types.js';
 
 describe('calculatePercentile', () => {
@@ -51,5 +51,25 @@ describe('computeScorecard', () => {
     expect(card.skipped).toBe(1);
     // 1 passed out of 2 executed = 50%
     expect(card.scorePercent).toBe(50);
+  });
+});
+
+describe('determineExitCode', () => {
+  it('returns 0 when all executed drills pass (even with skipped drills)', () => {
+    expect(
+      determineExitCode({ total: 2, passed: 1, failed: 0, errored: 0, skipped: 1, scorePercent: 100 }),
+    ).toBe(0);
+  });
+
+  it('returns 1 when at least one drill fails and none error', () => {
+    expect(
+      determineExitCode({ total: 3, passed: 2, failed: 1, errored: 0, skipped: 0, scorePercent: 67 }),
+    ).toBe(1);
+  });
+
+  it('returns 2 when at least one drill errors, even if another also failed', () => {
+    expect(
+      determineExitCode({ total: 3, passed: 1, failed: 1, errored: 1, skipped: 0, scorePercent: 33 }),
+    ).toBe(2);
   });
 });

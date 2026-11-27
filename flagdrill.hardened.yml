@@ -5,7 +5,7 @@ target:
 flagsmith:
   apiUrl: "http://localhost:8000"
   projectId: 1
-  environmentKey: "UKXpBrDyY3aVzcqmtXaR4U"
+  environmentKey: "${FLAGSMITH_ENV_KEY}"
   featureKey: "checkout_v2"
   remoteConfigKey: "checkout_v2"
 

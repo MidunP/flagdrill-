@@ -10,12 +10,14 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@flagdrill/core": "workspace:*",
     "@flagdrill/flagsmith-admin": "workspace:*",
-    "@flagdrill/toxiproxy": "workspace:*"
+    "@flagdrill/toxiproxy": "workspace:*",
+    "dotenv": "^16.4.5"
   },
   "devDependencies": {
     "typescript": "^5.4.0",

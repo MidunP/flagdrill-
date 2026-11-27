@@ -91,9 +91,43 @@ export const FlagdrillConfigSchema = z.object({
 export type FlagdrillConfig = z.infer<typeof FlagdrillConfigSchema>;
 
 /**
+ * Recursively expands `${VAR_NAME}` placeholders in string config fields
+ * using `env` (defaults to `process.env`).
+ */
+export function interpolateConfigEnv(
+  raw: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): unknown {
+  if (typeof raw === 'string') {
+    return raw.replace(/\$\{([A-Z0-9_]+)\}/gi, (_match, name: string) => {
+      const val = env[name];
+      if (val === undefined || val === '') {
+        throw new Error(`Missing required environment variable "\${${name}}" referenced in config`);
+      }
+      return val;
+    });
+  }
+  if (Array.isArray(raw)) {
+    return raw.map((item) => interpolateConfigEnv(item, env));
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      out[k] = interpolateConfigEnv(v, env);
+    }
+    return out;
+  }
+  return raw;
+}
+
+/**
  * Parses and validates a plain JS object (from YAML.load) against the schema.
+ * Expands `${ENV_VAR}` placeholders first.
  * Throws a ZodError with field-level messages if validation fails.
  */
-export function parseFlagdrillConfig(raw: unknown): FlagdrillConfig {
-  return FlagdrillConfigSchema.parse(raw);
+export function parseFlagdrillConfig(
+  raw: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): FlagdrillConfig {
+  return FlagdrillConfigSchema.parse(interpolateConfigEnv(raw, env));
 }

@@ -9,3 +9,4 @@ report.json
 pnpm-lock.yaml
 .DS_Store
 Thumbs.db
+.flagdrill/

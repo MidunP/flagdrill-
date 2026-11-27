@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   FlagsmithAdminClient,
   loginToFlagsmith,
@@ -110,11 +112,11 @@ export async function seedCommand(): Promise<void> {
     const existing = envs.find((e) => e.name === ENV_NAME);
     if (existing) {
       envApiKey = existing.api_key;
-      ok(`Environment exists (key=${envApiKey})`);
+      ok(`Environment exists (key=${maskKey(envApiKey)})`);
     } else {
       const created = await client.createEnvironment(ENV_NAME, projectId);
       envApiKey = created.api_key;
-      ok(`Created environment (key=${envApiKey})`);
+      ok(`Created environment (key=${maskKey(envApiKey)})`);
     }
   } catch (err) {
     fatal('Could not get/create environment', err);
@@ -240,19 +242,58 @@ export async function seedCommand(): Promise<void> {
     );
   }
 
-  // ── 9. Output ────────────────────────────────────────────────────────────────
+  // ── 9. Write .env (never print raw keys or tokens to stdout) ────────────────
+  const envPath = resolve('.env');
+  upsertEnvFile(envPath, {
+    FLAGSMITH_ADMIN_EMAIL: email,
+    FLAGSMITH_ADMIN_PASSWORD: password,
+    FLAGSMITH_API_URL: apiUrl,
+    FLAGSMITH_PROXY_URL: 'http://localhost:8001/api/v1/',
+    TOXIPROXY_URL: toxiproxyUrl,
+    FLAGSMITH_SERVER_KEY: serverKey,
+    FLAGSMITH_ENV_KEY: envApiKey,
+    FLAGSMITH_PROJECT_ID: String(projectId),
+  });
+
   console.log('\n━━━ Seed complete ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-  console.log('  Add these to your .env file:\n');
-  console.log(`  FLAGSMITH_SERVER_KEY=${serverKey}`);
-  console.log(`  FLAGSMITH_ENV_KEY=${envApiKey}`);
-  console.log(`  FLAGSMITH_PROJECT_ID=${projectId}`);
-  console.log('\n  Then update flagdrill.config.yml:');
-  console.log(`    projectId: ${projectId}`);
-  console.log(`    environmentKey: "${envApiKey}"`);
+  console.log('  ✓ Keys saved locally to .env (masked below; never printed in full):\n');
+  console.log(`    FLAGSMITH_SERVER_KEY=${maskKey(serverKey)}`);
+  console.log(`    FLAGSMITH_ENV_KEY=${maskKey(envApiKey)}`);
+  console.log(`    FLAGSMITH_PROJECT_ID=${projectId}`);
+  console.log('\n  flagdrill.config.yml reads ${FLAGSMITH_ENV_KEY} from .env automatically.');
+  console.log('  Next: docker compose up -d --build checkout-naive checkout-hardened');
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
+
+function upsertEnvFile(filePath: string, updates: Record<string, string>): void {
+  const existingLines = existsSync(filePath)
+    ? readFileSync(filePath, 'utf8').split(/\r?\n/)
+    : [];
+
+  const seen = new Set<string>();
+  const nextLines = existingLines.map((line) => {
+    const match = /^([A-Z0-9_]+)=/.exec(line);
+    const key = match?.[1];
+    if (key && key in updates) {
+      seen.add(key);
+      return `${key}=${updates[key]}`;
+    }
+    return line;
+  });
+
+  for (const [key, val] of Object.entries(updates)) {
+    if (!seen.has(key)) {
+      if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== '') {
+        nextLines.push('');
+      }
+      nextLines.push(`${key}=${val}`);
+    }
+  }
+
+  writeFileSync(filePath, nextLines.join('\n').replace(/\n*$/, '\n'), 'utf8');
+}
 
 function step(msg: string, detail?: string): void {
   process.stdout.write(`→ ${msg}${detail ? ` (${detail})` : ''}... `);

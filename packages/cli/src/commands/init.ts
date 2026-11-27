@@ -15,9 +15,9 @@ flagsmith:
   # Direct URL to Flagsmith admin API — bypasses Toxiproxy.
   # FlagDrill's admin calls go here so they still work during outage drills.
   apiUrl: "http://localhost:8000"
-  # From 'flagdrill seed' output:
+  # From 'flagdrill seed' (resolved from .env via \${FLAGSMITH_ENV_KEY}):
   projectId: 1
-  environmentKey: "REPLACE_WITH_ENV_KEY"
+  environmentKey: "\${FLAGSMITH_ENV_KEY}"
   # Feature flag being tested
   featureKey: "checkout_v2"
   # Key for remote config (often same as featureKey)

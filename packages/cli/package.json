@@ -15,8 +15,10 @@
     "@flagdrill/core": "workspace:*",
     "@flagdrill/drills": "workspace:*",
     "@flagdrill/flagsmith-admin": "workspace:*",
+    "@flagdrill/report": "workspace:*",
     "@flagdrill/toxiproxy": "workspace:*",
     "commander": "^12.1.0",
+    "dotenv": "^16.4.5",
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {

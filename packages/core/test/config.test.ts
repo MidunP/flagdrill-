@@ -57,6 +57,24 @@ describe('parseFlagdrillConfig', () => {
     expect(() => parseFlagdrillConfig(raw)).toThrow();
   });
 
+  it('expands ${ENV_VAR} placeholders in config strings', () => {
+    const raw = {
+      target: { baseUrl: 'http://localhost:4001' },
+      flagsmith: {
+        projectId: 1,
+        environmentKey: '${FLAGSMITH_ENV_KEY}',
+        featureKey: 'checkout_v2',
+      },
+      toxiproxy: {},
+      probes: [{ path: '/api/checkout/status' }],
+      thresholds: {},
+    };
+
+    const parsed = parseFlagdrillConfig(raw, { FLAGSMITH_ENV_KEY: 'resolved-env-key' });
+    expect(parsed.flagsmith.environmentKey).toBe('resolved-env-key');
+    expect(() => parseFlagdrillConfig(raw, {})).toThrow('FLAGSMITH_ENV_KEY');
+  });
+
   it('rejects empty probes array', () => {
     const raw = {
       target: { baseUrl: 'http://localhost:3001' },

@@ -1,4 +1,42 @@
-// Stub — implemented in Phase 5
-export async function reportCommand(_options: { output: string }): Promise<void> {
-  console.log('⚠  `flagdrill report` is not yet implemented (Phase 5).');
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import {
+  renderHtmlReport,
+  renderJsonReport,
+  type FlagdrillRunReport,
+} from '@flagdrill/report';
+
+export async function reportCommand(options: {
+  output: string;
+  input?: string;
+}): Promise<void> {
+  const inputPath = resolve(options.input ?? '.flagdrill/last-run.json');
+  if (!existsSync(inputPath)) {
+    console.error(`No previous drill run found at ${inputPath}`);
+    console.error(`Run 'flagdrill run' first before generating a report.`);
+    process.exit(2);
+  }
+
+  let runReport: FlagdrillRunReport;
+  try {
+    runReport = JSON.parse(readFileSync(inputPath, 'utf8')) as FlagdrillRunReport;
+  } catch (err: unknown) {
+    console.error(`Failed to read run data from ${inputPath}:`, err);
+    process.exit(2);
+  }
+
+  const outDir = resolve(options.output);
+  mkdirSync(outDir, { recursive: true });
+
+  const htmlPath = join(outDir, 'report.html');
+  const jsonPath = join(outDir, 'report.json');
+
+  writeFileSync(htmlPath, renderHtmlReport(runReport), 'utf8');
+  writeFileSync(jsonPath, renderJsonReport(runReport), 'utf8');
+
+  console.log(`✓ Written: ${htmlPath}`);
+  console.log(`✓ Written: ${jsonPath}`);
+  console.log(
+    `  Score: ${runReport.scorecard.scorePercent}% (${runReport.scorecard.passed}/${runReport.scorecard.passed + runReport.scorecard.failed + runReport.scorecard.errored} passed, ${runReport.scorecard.skipped} skipped)`,
+  );
 }

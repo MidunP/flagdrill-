@@ -4,6 +4,7 @@
  * Run during development: pnpm flagdrill <command>
  * Built binary:          flagdrill <command>
  */
+import 'dotenv/config';
 import { Command } from 'commander';
 import { initCommand } from './commands/init.js';
 import { seedCommand } from './commands/seed.js';
@@ -60,7 +61,8 @@ program
   .command('report')
   .description('Generate report.html and report.json from the last run')
   .option('-o, --output <dir>', 'Output directory', '.')
-  .action((opts: { output: string }) => {
+  .option('-i, --input <path>', 'Path to last-run JSON file', '.flagdrill/last-run.json')
+  .action((opts: { output: string; input: string }) => {
     reportCommand(opts).catch(die);
   });
 

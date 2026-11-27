@@ -60,3 +60,15 @@ export function computeScorecard(results: DrillResult[]): Scorecard {
     scorePercent,
   };
 }
+
+/**
+ * Exit codes contract:
+ * - 0: all executed drills passed (skipped ignored)
+ * - 1: at least one FAIL (and no ERROR)
+ * - 2: at least one ERROR (FlagDrill or infrastructure broke)
+ */
+export function determineExitCode(scorecard: Scorecard): 0 | 1 | 2 {
+  if (scorecard.errored > 0) return 2;
+  if (scorecard.failed > 0) return 1;
+  return 0;
+}

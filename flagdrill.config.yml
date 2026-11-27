@@ -16,9 +16,9 @@ target:
 flagsmith:
   # Admin API URL — FlagDrill's control calls go here directly (bypass proxy).
   apiUrl: "http://localhost:8000"
-  # Printed by 'flagdrill seed':
+  # Resolved from .env (populated by 'flagdrill seed')
   projectId: 1
-  environmentKey: "UKXpBrDyY3aVzcqmtXaR4U"
+  environmentKey: "${FLAGSMITH_ENV_KEY}"
   # Feature flag being tested
   featureKey: "checkout_v2"
   remoteConfigKey: "checkout_v2"

@@ -1,0 +1,120 @@
+name: FlagDrill Resilience Suite
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  unit-tests:
+    name: Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: Typecheck all packages
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test
+
+  compose-drills:
+    name: FlagDrill Chaos Drills (Compose Stack)
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: Start Flagsmith, Postgres, and Toxiproxy
+        run: docker compose up -d postgres flagsmith flagsmith-init toxiproxy
+
+      - name: Wait for Flagsmith & Toxiproxy
+        run: |
+          echo "Waiting for Flagsmith API..."
+          for i in $(seq 1 45); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/v1/organisations/ || echo "000")
+            if [ "$STATUS" = "401" ] || [ "$STATUS" = "200" ]; then
+              echo "Flagsmith ready (HTTP $STATUS)"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:8474/version > /dev/null
+          echo "Waiting for flagsmith-init superuser bootstrap..."
+          for i in $(seq 1 15); do
+            if docker compose ps -a --format json flagsmith-init | grep -q '"Exited (0)"' || docker compose logs flagsmith-init | grep -q 'flagsmith-init'; then
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Seed Flagsmith & Toxiproxy
+        run: pnpm flagdrill seed
+
+      - name: Build and start demo apps
+        run: |
+          docker compose up -d --build checkout-naive checkout-hardened
+          for port in 4001 4002; do
+            for i in $(seq 1 20); do
+              if curl -sf http://localhost:$port/health > /dev/null; then
+                echo "Demo app on port $port ready"
+                break
+              fi
+              sleep 1
+            done
+          done
+
+      - name: Run Compose integration tests
+        run: pnpm test:integration
+
+      - name: Run FlagDrill against checkout-hardened (must pass 100%)
+        run: |
+          pnpm flagdrill run -c flagdrill.hardened.yml
+          pnpm flagdrill report -o ./artifacts/hardened
+
+      - name: Run FlagDrill against checkout-naive (capture failure report)
+        run: |
+          set +e
+          pnpm flagdrill run -c flagdrill.config.yml
+          EXIT_CODE=$?
+          set -e
+          echo "Naive drill exit code: $EXIT_CODE"
+          test "$EXIT_CODE" -eq 1
+          pnpm flagdrill report -o ./artifacts/naive
+
+      - name: Upload FlagDrill HTML & JSON reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flagdrill-reports
+          path: artifacts/
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v

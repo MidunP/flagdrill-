@@ -4,7 +4,7 @@ export type { FlagdrillConfig, Probe } from './config.js';
 export { executeProbe, matchesPattern } from './probe.js';
 export type { ProbeMatches, ProbeResult } from './probe.js';
 
-export { calculatePercentile, computeScorecard } from './scoring.js';
+export { calculatePercentile, computeScorecard, determineExitCode } from './scoring.js';
 export type { Scorecard } from './scoring.js';
 
 export { runDrill } from './runner.js';
