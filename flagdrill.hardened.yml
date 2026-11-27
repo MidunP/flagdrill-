@@ -1,0 +1,31 @@
+target:
+  baseUrl: "http://localhost:4002"
+  restartCommand: "pnpm --filter @flagdrill/checkout-hardened start"
+
+flagsmith:
+  apiUrl: "http://localhost:8000"
+  projectId: 1
+  environmentKey: "UKXpBrDyY3aVzcqmtXaR4U"
+  featureKey: "checkout_v2"
+  remoteConfigKey: "checkout_v2"
+
+toxiproxy:
+  url: "http://localhost:8474"
+  proxyName: "flagsmith"
+
+probes:
+  - method: GET
+    path: "/api/checkout/status"
+    expectedStatus: 200
+    featureOn:
+      checkoutV2Enabled: true
+    featureOff:
+      checkoutV2Enabled: false
+    safeFallback:
+      checkoutV2Enabled: false
+
+thresholds:
+  maxP95LatencyMs: 2000
+  maxTimeToKillSeconds: 30
+
+allowDestructive: false
