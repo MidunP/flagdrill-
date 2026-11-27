@@ -1,5 +1,15 @@
 export { parseFlagdrillConfig, FlagdrillConfigSchema } from './config.js';
 export type { FlagdrillConfig, Probe } from './config.js';
+
+export { executeProbe } from './probe.js';
+export type { ProbeResult } from './probe.js';
+
+export { calculatePercentile, computeScorecard } from './scoring.js';
+export type { Scorecard } from './scoring.js';
+
+export { runDrill } from './runner.js';
+export type { RunDrillOptions } from './runner.js';
+
 export type {
   Drill,
   DrillContext,

@@ -68,7 +68,7 @@ export interface DrillContext {
     maxTimeToKillSeconds: number;
   };
   /** Shell command to restart the app (for outage-startup). */
-  restartCommand?: string;
+  restartCommand?: string | undefined;
   allowDestructive: boolean;
 }
 

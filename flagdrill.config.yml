@@ -8,7 +8,7 @@
 
 target:
   # Base URL of the app under test (no trailing slash)
-  baseUrl: "http://localhost:3001"
+  baseUrl: "http://localhost:4001"
   # Shell command to restart the target app.
   # Required only for the outage-startup drill.
   restartCommand: "docker compose restart checkout-naive"
