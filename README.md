@@ -1,0 +1,202 @@
+# FlagDrill
+
+> **Other tools help you manage flags. FlagDrill proves your app survives when they fail.**
+
+FlagDrill is a CLI chaos-testing harness for applications powered by self-hosted **Flagsmith**. It intentionally breaks flag delivery (total network outages, 5,000 ms API latency, startup outages, kill-switch toggles, corrupted remote config, and deleted flags), probes your running application over HTTP, and produces a pass/fail resilience scorecard plus a self-contained HTML report.
+
+---
+
+## The Problem
+
+Feature flags sit on the critical request path of modern applications. Teams configure Flagsmith in development where the API responds in 5 ms and always returns clean JSON—and never test what happens in production when:
+
+- Flagsmith becomes unreachable mid-request or while a service is booting
+- The Flagsmith API slows to a crawl (5+ seconds per evaluation)
+- A remote config string contains malformed JSON or an unexpected type
+- A flag is accidentally deleted or an emergency kill-switch is flipped
+
+FlagDrill automates these **fire drills** in Docker Compose or CI so you catch fragile flag integrations before users do.
+
+---
+
+## 30-Second Quickstart
+
+**Prerequisites:** Node.js 20+ (LTS), `pnpm` 9+, and Docker Desktop / Docker Compose.
+
+```bash
+# 1. Clone and install workspace dependencies
+git clone https://github.com/MidunP/flagdrill-.git
+cd flagdrill-
+pnpm install
+
+# 2. Start Flagsmith, Postgres, and Toxiproxy
+docker compose up -d postgres flagsmith flagsmith-init toxiproxy
+
+# Wait ~30-45s on first boot for Flagsmith DB migrations + superuser bootstrap
+# (verify Flagsmith API responds 401 before seeding)
+
+# 3. Seed the Flagsmith project, flags, server key, and Toxiproxy proxy
+#    (writes secrets locally to .env; masked in terminal output)
+pnpm flagdrill seed
+
+# 4. Build and start both Express demo apps (naive on :4001, hardened on :4002)
+docker compose up -d --build checkout-naive checkout-hardened
+
+# 5. Run fire drills against the naive checkout app -> FAILS (20% score, exit code 1)
+pnpm flagdrill run
+
+# 6. Run fire drills against the hardened checkout app -> PASSES (100% score, exit code 0)
+pnpm flagdrill run -c flagdrill.hardened.yml
+
+# 7. Generate self-contained HTML + JSON scorecard
+pnpm flagdrill report
+```
+
+Open `report.html` in your browser to inspect per-drill measurements, evidence timelines, and code-level fix suggestions.
+
+---
+
+## Architecture
+
+```text
+flagdrill CLI ── Admin API (direct :8000) ───────────> Flagsmith (Postgres)
+      │                                                       ▲
+      ├── Toxiproxy Control API (:8474) ──> Toxiproxy (:8001) │
+      │                                           ▲           │
+      └── HTTP Probes ──> Target App (:4001/4002) ┴── SDK ────┘
+```
+
+- **Target apps** talk to Flagsmith **only through Toxiproxy** (`http://toxiproxy:8001/api/v1/` inside Compose), letting FlagDrill simulate network blackouts and latency without modifying the app.
+- **FlagDrill CLI** talks to Flagsmith's Management/Admin API **directly on port `8000`**, bypassing Toxiproxy so kill-switch, bad-config, and restoration calls continue working during simulated outages.
+
+---
+
+## Drills
+
+| ID | Priority | Fault Injected | Pass Criteria | Guaranteed Restore |
+|---|---|---|---|---|
+| `outage-runtime` | **P0** | Disables Toxiproxy (`enabled: false`) while app is running | No 5xx; responses match last known state or `safeFallback` | Re-enables Toxiproxy & checks baseline |
+| `slow-api` | **P0** | Adds `5000 ms` latency toxic via Toxiproxy | Probe `p95` latency stays under `maxP95LatencyMs` with 0 errors | Removes latency toxic & checks baseline |
+| `kill-switch` | **P0** | Disables flag via Flagsmith Admin API (`enabled: false`) | App reflects `featureOff` within `maxTimeToKillSeconds`; reports time-to-kill | Re-enables flag & checks baseline |
+| `outage-startup` | **P1** | Disables Toxiproxy, then executes `target.restartCommand` | App boots within 15s, no 5xx, serves `safeFallback` | Re-enables Toxiproxy & waits for recovery |
+| `bad-config` | **P1** | Sets remote config to malformed JSON, then a wrong-type string | No 5xx; uses `safeFallback` instead of leaking corrupt config | Restores original state & value |
+| `flag-missing` | **P1** | Deletes the feature from Flagsmith (**destructive**, gated) | No 5xx; falls back to declared `safeFallback` | Recreates feature + all env states |
+
+> **Runner invariants ([`packages/core/src/runner.ts`](packages/core/src/runner.ts)):**
+> - Runs a healthy baseline probe before every drill (`ERROR` if pre-flight fails, never `FAIL`).
+> - Executes `restore()` inside a `finally` block (plus `SIGINT` handler resets Toxiproxy) and verifies baseline recovery afterwards.
+> - Exit codes: `0` = all executed passed, `1` = at least one `FAIL`, `2` = at least one `ERROR`.
+
+---
+
+## How Flagsmith Is Used
+
+FlagDrill exercises Flagsmith from both sides—**SDK resilience inside the app** and **Management API automation in the chaos controller**:
+
+| Capability | Flagsmith Feature / API Used | File Path |
+|---|---|---|
+| **Auth Bootstrap** | `POST /api/v1/auth/login/` exchanges credentials for `Token` auth | [`packages/flagsmith-admin/src/client.ts`](packages/flagsmith-admin/src/client.ts) |
+| **Org, Project & Env Provisioning** | `GET/POST /api/v1/organisations/`, `/projects/`, `/environments/` | [`packages/flagsmith-admin/src/client.ts`](packages/flagsmith-admin/src/client.ts), [`packages/cli/src/commands/seed.ts`](packages/cli/src/commands/seed.ts) |
+| **Feature & Remote Config Setup** | `GET/POST /api/v1/projects/{id}/features/` with `initial_value` JSON | [`packages/cli/src/commands/seed.ts`](packages/cli/src/commands/seed.ts) |
+| **Server-Side SDK Key Creation** | `GET/POST /api/v1/environments/{key}/api-keys/` creating `ser.*` key | [`packages/flagsmith-admin/src/client.ts`](packages/flagsmith-admin/src/client.ts), [`packages/cli/src/commands/seed.ts`](packages/cli/src/commands/seed.ts) |
+| **Direct Feature State Mutation** | `GET/PATCH /api/v1/environments/{key}/featurestates/{id}/` (used by `kill-switch` and `bad-config`) | [`packages/drills/src/kill-switch.ts`](packages/drills/src/kill-switch.ts), [`packages/drills/src/bad-config.ts`](packages/drills/src/bad-config.ts) |
+| **Feature Snapshot & Recreate** | `DELETE /api/v1/projects/{id}/features/{fid}/` + recreation across all environments | [`packages/drills/src/flag-missing.ts`](packages/drills/src/flag-missing.ts) |
+| **Naive SDK Pattern (Anti-Pattern)** | `@flagsmith/nodejs` remote evaluation per request, no `defaultFlagHandler`, unvalidated `JSON.parse` | [`examples/checkout-naive/src/index.ts`](examples/checkout-naive/src/index.ts) |
+| **Hardened SDK Pattern** | `@flagsmith/nodejs` with `enableLocalEvaluation: true`, `ser.*` key, `environmentRefreshIntervalSeconds: 5`, `requestTimeoutSeconds: 1`, `retries: 1`, `DefaultFlag`, Zod validation | [`examples/checkout-hardened/src/index.ts`](examples/checkout-hardened/src/index.ts) |
+
+See [`docs/api-notes.md`](docs/api-notes.md) for verified Flagsmith Management API and SDK type details.
+
+---
+
+## Pointing FlagDrill at Your Own App
+
+FlagDrill is completely app-agnostic—all target URLs, HTTP probes, thresholds, and flag keys live in YAML:
+
+1. Generate a config template:
+   ```bash
+   pnpm flagdrill init
+   ```
+2. Point your application's Flagsmith SDK `apiUrl` at Toxiproxy (`http://localhost:8001/api/v1/` or `http://toxiproxy:8001/api/v1/`).
+3. Edit `flagdrill.config.yml` for your service:
+   ```yaml
+   target:
+     baseUrl: "http://localhost:8080"
+     restartCommand: "docker compose restart my-api" # optional (needed for outage-startup)
+
+   flagsmith:
+     apiUrl: "http://localhost:8000"
+     projectId: 1
+     environmentKey: "${FLAGSMITH_ENV_KEY}"
+     featureKey: "my_feature_flag"
+
+   toxiproxy:
+     url: "http://localhost:8474"
+     proxyName: "flagsmith"
+
+   probes:
+     - method: GET
+       path: "/api/status"
+       expectedStatus: 200
+       featureOn:
+         enabled: true
+       featureOff:
+         enabled: false
+       safeFallback:
+         enabled: false
+
+   thresholds:
+     maxP95LatencyMs: 2000
+     maxTimeToKillSeconds: 30
+
+   allowDestructive: false
+   ```
+4. Run drills against your app:
+   ```bash
+   pnpm flagdrill run -c flagdrill.config.yml
+   pnpm flagdrill report
+   ```
+
+---
+
+## Safety Warnings
+
+- **NEVER run FlagDrill against production Flagsmith or production applications.**
+  - `outage-runtime` and `outage-startup` disable the Toxiproxy listener, severing flag delivery for **every client** routed through that proxy.
+  - `slow-api` adds 5,000 ms latency to all proxy traffic.
+  - `bad-config` and `kill-switch` mutate live feature flag states in the configured Flagsmith environment.
+- **`flag-missing` is doubly gated:**
+  - It is `SKIPPED` unless `allowDestructive: true` is explicitly set in config.
+  - Even when enabled, FlagDrill refuses to delete a feature unless the Flagsmith project name contains `"drill"` (e.g., `flagdrill-demo`), preventing accidental deletion across environments in a real project.
+- **Secrets hygiene:** Never commit `.env` or API tokens. Config YAML supports `${ENV_VAR}` placeholders, and `flagdrill seed` masks keys in console output.
+
+---
+
+## Limitations & Scope
+
+- **Feature Versioning v2:** `PATCH /featurestates/{id}/` returns HTTP 400 when Flagsmith Feature Versioning v2 is enabled. FlagDrill's Compose stack disables versioning (`ENABLE_FEATURE_VERSIONING: "false"`); versioned environments would require implementing the draft/publish workflow documented in [`docs/api-notes.md`](docs/api-notes.md).
+- **Local-evaluation refresh window:** `bad-config` and `flag-missing` poll for 7 seconds per check so apps with short local-eval refresh intervals (e.g. 5s in `checkout-hardened`) observe the mutated state. Apps configured with longer refresh intervals (e.g. 60s default) should lower their drill environment's `environmentRefreshIntervalSeconds`.
+- **Single proxy & single primary probe:** Each run targets one Toxiproxy proxy and uses `probes[0]` for drill baseline and observation checks.
+- **Intentionally out of scope:** Environment comparison/drift detection, flag dependency graphs, flag combination exploration, FlagDrill database/auth, VS Code extensions, dashboard replacements, and AI/LLM features.
+
+---
+
+## Tests & CI
+
+```bash
+# Typecheck all workspace packages
+pnpm typecheck
+
+# Unit tests (config validation, deep probe matching, scoring/exit codes, runner restore-on-failure, P1 guards, HTML report)
+pnpm test
+
+# Real integration test against the live Docker Compose stack
+pnpm test:integration
+```
+
+GitHub Actions workflow [`.github/workflows/drill.yml`](.github/workflows/drill.yml) runs typechecks, unit tests, spins up the Compose stack, runs integration tests, executes FlagDrill against both demo apps, and uploads `report.html` and `report.json` as build artifacts.
+
+---
+
+## Note on AI Assistance
+
+AI coding assistance was used during the Toggle Wars hackathon to accelerate scaffolding, TypeScript boilerplate, and documentation. All Flagsmith Management API endpoints, `@flagsmith/nodejs` SDK options (`sdk/types.d.ts`, `sdk/index.js`, `sdk/models.js`), Toxiproxy API calls, Docker Compose containers, unit tests, and live chaos drill results were directly verified against real running services and official documentation.
