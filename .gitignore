@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+report.html
+report.json
+pnpm-lock.yaml
+.DS_Store
+Thumbs.db
