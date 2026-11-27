@@ -1,0 +1,25 @@
+{
+  "name": "@flagdrill/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "flagdrill": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@flagdrill/core": "workspace:*",
+    "@flagdrill/flagsmith-admin": "workspace:*",
+    "@flagdrill/toxiproxy": "workspace:*",
+    "commander": "^12.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.11.0",
+    "typescript": "^5.4.0"
+  }
+}

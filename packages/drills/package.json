@@ -1,0 +1,24 @@
+{
+  "name": "@flagdrill/drills",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@flagdrill/core": "workspace:*",
+    "@flagdrill/flagsmith-admin": "workspace:*",
+    "@flagdrill/toxiproxy": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "vitest": "^1.6.0"
+  }
+}

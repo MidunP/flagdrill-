@@ -128,12 +128,12 @@ POST  /api/v1/environments/<env_api_key>/features/<feature_id>/versions/<uuid>/p
 #### SDK / Server Keys
 
 ```
-GET  /api/v1/environments/<env_api_key>/sdk-keys/
+GET  /api/v1/environments/<env_api_key>/api-keys/
   Returns list of server-side keys (start with 'ser.')
 
-POST /api/v1/environments/<env_api_key>/sdk-keys/
-  Body: { "name": "flagdrill-key", "key_type": "SERVER" }
-  Returns: { "key": "ser...." }
+POST /api/v1/environments/<env_api_key>/api-keys/
+  Body: { "name": "flagdrill-server" }
+  Returns: { "id": 1, "key": "ser.xxx", "active": true, ... }
 ```
 
 #### Organisation (needed for project creation)

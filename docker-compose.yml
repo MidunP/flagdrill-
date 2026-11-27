@@ -1,0 +1,124 @@
+# FlagDrill — infrastructure stack
+# Flagsmith image: verify exact semver at https://hub.docker.com/r/flagsmith/flagsmith/tags
+# Toxiproxy image: https://github.com/Shopify/toxiproxy/releases
+
+services:
+  # ──────────────────────────────────────────────────────────
+  # PostgreSQL — Flagsmith's database
+  # ──────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15.5-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: flagsmith
+      POSTGRES_USER: flagsmith
+      POSTGRES_PASSWORD: flagsmith
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flagsmith"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ──────────────────────────────────────────────────────────
+  # Flagsmith — the feature flag service
+  # Admin API is on port 8000.  Demo apps NEVER talk to this
+  # directly — they go through Toxiproxy on port 8001.
+  # FlagDrill's admin calls bypass the proxy so they still
+  # work during outage drills.
+  # ──────────────────────────────────────────────────────────
+  flagsmith:
+    image: flagsmith/flagsmith:2.133.0
+    restart: unless-stopped
+    ports:
+      - "8000:8000"   # admin & direct SDK calls (FlagDrill CLI)
+    environment:
+      DATABASE_URL: postgresql://flagsmith:flagsmith@postgres:5432/flagsmith
+      # ⚠️  DEV ONLY — change for any real deployment
+      DJANGO_SECRET_KEY: dev-secret-key-not-for-production-changeme
+      DJANGO_ALLOWED_HOSTS: "*"
+      DJANGO_CORS_ORIGIN_ALLOW_ALL: "true"
+      # Keep feature versioning OFF so PATCH /featurestates/{id}/ works
+      # without the draft→publish flow. Drills rely on direct updates.
+      ENABLE_FEATURE_VERSIONING: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+
+  # ──────────────────────────────────────────────────────────
+  # Flagsmith init — one-shot superuser bootstrap
+  # Runs once after Flagsmith is healthy, then exits.
+  # Idempotent: safe to run repeatedly (updates password if
+  # the user already exists).
+  # ──────────────────────────────────────────────────────────
+  flagsmith-init:
+    image: flagsmith/flagsmith:2.133.0
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://flagsmith:flagsmith@postgres:5432/flagsmith
+      DJANGO_SECRET_KEY: dev-secret-key-not-for-production-changeme
+      DJANGO_ALLOWED_HOSTS: "*"
+    depends_on:
+      flagsmith:
+        condition: service_healthy
+    command:
+      - python
+      - /app/manage.py
+      - shell
+      - -c
+      - |
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        email = 'admin@flagdrill.local'
+        pw    = 'flagdrill-dev'
+        u = User.objects.filter(email=email).first()
+        if u:
+            u.set_password(pw)
+            u.save()
+            print(f'[flagsmith-init] Updated password for {email}')
+        else:
+            User.objects.create_superuser(email=email, password=pw)
+            print(f'[flagsmith-init] Created superuser {email}')
+
+  # ──────────────────────────────────────────────────────────
+  # Toxiproxy — network chaos proxy
+  # Control API:  localhost:8474   (FlagDrill CLI injects faults here)
+  # Proxy port:   localhost:8001   (demo apps use this as their Flagsmith URL)
+  # The proxy forwards 8001 → flagsmith:8000 inside Docker.
+  # 'flagdrill seed' creates the proxy configuration via the control API.
+  # ──────────────────────────────────────────────────────────
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    restart: unless-stopped
+    ports:
+      - "8474:8474"   # control API
+      - "8001:8001"   # flagsmith proxy (demo apps)
+
+  # ──────────────────────────────────────────────────────────
+  # Demo apps — added in Phase 2
+  # ──────────────────────────────────────────────────────────
+  # checkout-naive:
+  #   build: ./examples/checkout-naive
+  #   ports: ["3001:3000"]
+  #   environment:
+  #     FLAGSMITH_API_URL: http://toxiproxy:8001/api/v1/
+  #     FLAGSMITH_SERVER_KEY: ${FLAGSMITH_SERVER_KEY}
+  #   depends_on: [toxiproxy]
+  #
+  # checkout-hardened:
+  #   build: ./examples/checkout-hardened
+  #   ports: ["3002:3000"]
+  #   environment:
+  #     FLAGSMITH_API_URL: http://toxiproxy:8001/api/v1/
+  #     FLAGSMITH_SERVER_KEY: ${FLAGSMITH_SERVER_KEY}
+  #   depends_on: [toxiproxy]
+
+volumes:
+  postgres_data:

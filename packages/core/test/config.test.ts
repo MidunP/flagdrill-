@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest';
+import { parseFlagdrillConfig } from '../src/config.js';
+
+describe('parseFlagdrillConfig', () => {
+  it('parses valid minimal config', () => {
+    const raw = {
+      target: {
+        baseUrl: 'http://localhost:3001',
+      },
+      flagsmith: {
+        apiUrl: 'http://localhost:8000',
+        projectId: 1,
+        environmentKey: 'test-env-key',
+        featureKey: 'checkout_v2',
+      },
+      toxiproxy: {
+        url: 'http://localhost:8474',
+        proxyName: 'flagsmith',
+      },
+      probes: [
+        {
+          method: 'GET',
+          path: '/api/checkout/status',
+          expectedStatus: 200,
+          featureOn: { checkoutV2Enabled: true },
+          featureOff: { checkoutV2Enabled: false },
+          safeFallback: { checkoutV2Enabled: false },
+        },
+      ],
+      thresholds: {
+        maxP95LatencyMs: 2000,
+        maxTimeToKillSeconds: 30,
+      },
+    };
+
+    const parsed = parseFlagdrillConfig(raw);
+    expect(parsed.target.baseUrl).toBe('http://localhost:3001');
+    expect(parsed.flagsmith.projectId).toBe(1);
+    expect(parsed.allowDestructive).toBe(false);
+    expect(parsed.probes[0]?.expectedStatus).toBe(200);
+  });
+
+  it('rejects invalid baseUrl', () => {
+    const raw = {
+      target: {
+        baseUrl: 'not-a-url',
+      },
+      flagsmith: {
+        projectId: 1,
+        environmentKey: 'key',
+        featureKey: 'flag',
+      },
+      probes: [{ path: '/test' }],
+      thresholds: {},
+    };
+
+    expect(() => parseFlagdrillConfig(raw)).toThrow();
+  });
+
+  it('rejects empty probes array', () => {
+    const raw = {
+      target: { baseUrl: 'http://localhost:3001' },
+      flagsmith: {
+        projectId: 1,
+        environmentKey: 'key',
+        featureKey: 'flag',
+      },
+      probes: [],
+      thresholds: {},
+    };
+
+    expect(() => parseFlagdrillConfig(raw)).toThrow();
+  });
+});
