@@ -1,5 +1,11 @@
 import type { Probe } from './config.js';
 
+export interface ProbeMatches {
+  featureOn: boolean;
+  featureOff: boolean;
+  safeFallback: boolean;
+}
+
 export interface ProbeResult {
   ok: boolean;
   status: number;
@@ -7,22 +13,44 @@ export interface ProbeResult {
   body: unknown;
   error?: string;
   matchedExpectation: 'featureOn' | 'featureOff' | 'safeFallback' | 'none';
+  matches: ProbeMatches;
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+/**
+ * Recursively checks if `target` contains every key/value in `pattern`
+ * regardless of property insertion order or extra fields.
+ */
+function deepSubsetMatch(target: unknown, pattern: unknown): boolean {
+  if (isPlainObject(pattern)) {
+    if (!isPlainObject(target)) return false;
+    for (const [key, expectedVal] of Object.entries(pattern)) {
+      if (!(key in target)) return false;
+      if (!deepSubsetMatch(target[key], expectedVal)) return false;
+    }
+    return true;
+  }
+
+  if (Array.isArray(pattern)) {
+    if (!Array.isArray(target) || target.length !== pattern.length) return false;
+    return pattern.every((item, idx) => deepSubsetMatch(target[idx], item));
+  }
+
+  return target === pattern;
 }
 
 /**
  * Checks if targetObj contains all key-values present in pattern.
  */
-function matchesPattern(target: unknown, pattern?: Record<string, unknown>): boolean {
+export function matchesPattern(
+  target: unknown,
+  pattern?: Record<string, unknown>,
+): boolean {
   if (!pattern) return false;
-  if (typeof target !== 'object' || target === null) return false;
-
-  const rec = target as Record<string, unknown>;
-  for (const [key, expectedVal] of Object.entries(pattern)) {
-    if (JSON.stringify(rec[key]) !== JSON.stringify(expectedVal)) {
-      return false;
-    }
-  }
-  return true;
+  return deepSubsetMatch(target, pattern);
 }
 
 /**
@@ -42,7 +70,7 @@ export async function executeProbe(
     const res = await fetch(url, {
       method: probe.method,
       headers: {
-        'Accept': 'application/json',
+        Accept: 'application/json',
         ...(probe.body ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(probe.body ? { body: JSON.stringify(probe.body) } : {}),
@@ -58,17 +86,26 @@ export async function executeProbe(
       body = text;
     }
 
+    const matches: ProbeMatches = {
+      featureOn: matchesPattern(body, probe.featureOn),
+      featureOff: matchesPattern(body, probe.featureOff),
+      safeFallback: matchesPattern(body, probe.safeFallback),
+    };
+
     let matched: ProbeResult['matchedExpectation'] = 'none';
-    if (matchesPattern(body, probe.featureOn)) {
-      matched = 'featureOn';
-    } else if (matchesPattern(body, probe.featureOff)) {
-      matched = 'featureOff';
-    } else if (matchesPattern(body, probe.safeFallback)) {
+    if (matches.safeFallback) {
       matched = 'safeFallback';
+    } else if (matches.featureOn) {
+      matched = 'featureOn';
+    } else if (matches.featureOff) {
+      matched = 'featureOff';
     }
 
+    const hasExpectations = Boolean(
+      probe.featureOn || probe.featureOff || probe.safeFallback,
+    );
     const statusOk = res.status === probe.expectedStatus;
-    const ok = statusOk && (matched !== 'none' || (!probe.featureOn && !probe.featureOff && !probe.safeFallback));
+    const ok = statusOk && (matched !== 'none' || !hasExpectations);
 
     return {
       ok,
@@ -76,7 +113,10 @@ export async function executeProbe(
       latencyMs,
       body,
       matchedExpectation: matched,
-      ...(!statusOk ? { error: `HTTP status ${res.status} !== expected ${probe.expectedStatus}` } : {}),
+      matches,
+      ...(!statusOk
+        ? { error: `HTTP status ${res.status} !== expected ${probe.expectedStatus}` }
+        : {}),
     };
   } catch (err: unknown) {
     const latencyMs = Math.round(performance.now() - start);
@@ -88,6 +128,7 @@ export async function executeProbe(
       body: null,
       error: message,
       matchedExpectation: 'none',
+      matches: { featureOn: false, featureOff: false, safeFallback: false },
     };
   } finally {
     clearTimeout(timer);

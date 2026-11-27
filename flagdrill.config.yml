@@ -38,9 +38,12 @@ probes:
     # JSON fields expected when the flag is OFF
     featureOff:
       checkoutV2Enabled: false
-    # Minimum acceptable response during an outage
+    # Minimum acceptable response during an outage or bad-config fallback
     safeFallback:
       checkoutV2Enabled: false
+      config:
+        maxItems: 1
+        theme: "default"
 
 thresholds:
   # slow-api drill: p95 probe latency must stay under this (milliseconds)

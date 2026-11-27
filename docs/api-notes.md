@@ -15,38 +15,43 @@
 | Deprecated old name | `flagsmith-nodejs` — do not use | Flagsmith docs |
 | Repository | [github.com/Flagsmith/flagsmith-nodejs-client](https://github.com/Flagsmith/flagsmith-nodejs-client) | GitHub |
 
-### Constructor options (confirmed from SDK type definitions)
+### Constructor options (confirmed from `@flagsmith/nodejs@9.5.0` `sdk/types.d.ts` & `sdk/index.js`)
 
 ```typescript
-import Flagsmith from '@flagsmith/nodejs';
+import { Flagsmith, DefaultFlag } from '@flagsmith/nodejs';
 
 const flagsmith = new Flagsmith({
-  // Required: server-side key (must start with 'ser.')
+  // Required: server-side key (must start with 'ser.') for local evaluation
   environmentKey: process.env.FLAGSMITH_SERVER_KEY!,
 
   // Custom API base URL — point this at Toxiproxy for demo apps
   apiUrl: 'http://localhost:8001/api/v1/',
 
-  // Local evaluation: downloads the entire environment document once,
-  // evaluates flags in-process — no per-request network call.
+  // Local evaluation: downloads the entire environment document lazily on first use,
+  // evaluates flags in-process, and polls in background.
   enableLocalEvaluation: true,
 
-  // How often (seconds) to re-fetch the environment document in local mode
-  environmentRefreshIntervalSeconds: 30,
+  // How often (seconds) to re-fetch the environment document (default: 60)
+  environmentRefreshIntervalSeconds: 5,
 
-  // Called when a flag name is not found (instead of throwing)
-  defaultFlagHandler: (featureName: string) => ({
-    enabled: false,
-    value: null,
-    isDefault: true,
-  }),
+  // Network request timeout in seconds (default: 10)
+  requestTimeoutSeconds: 1,
+
+  // Failed request retry count (default: 3) and delay in ms (default: 1000)
+  retries: 1,
+  requestRetryDelayMilliseconds: 100,
+
+  // Called when evaluation fails or a flag name is not found (instead of throwing)
+  defaultFlagHandler: (featureName: string) =>
+    new DefaultFlag(JSON.stringify({ maxItems: 1, theme: 'default' }), false),
 });
 ```
 
-### Confirmed gaps / unknowns
+### Verified SDK behaviours (`@flagsmith/nodejs@9.5.0`)
 
-- **`requestTimeoutMs` / retries**: The Node SDK does **not** expose a first-class `requestTimeoutMs` or `retries` option in `IFlagsmithClientConfig`. Timeout must be implemented via a custom `fetch` wrapper or `AbortSignal`. We will wrap the demo app's fetch in a 500 ms `AbortController` for the hardened app.
-- Confirmed: timeout options differ from Python SDK (`request_timeout_seconds`). Node SDK uses native `fetch`; timeout is caller-managed.
+- **`requestTimeoutSeconds` & `retries`**: Confirmed directly in `FlagsmithConfig` (`sdk/types.d.ts`). Defaults are `requestTimeoutSeconds: 10`, `retries: 3`, `requestRetryDelayMilliseconds: 1000`.
+- **Missing flag behavior (`sdk/models.js`)**: When a flag is missing, `Flags.getFlag(name)` invokes `defaultFlagHandler(name)` if provided; otherwise it returns `{ enabled: false, isDefault: true, value: undefined }` without throwing.
+- **Failed fetch behavior (`sdk/index.js`)**: When `getEnvironmentFlags()` fails over HTTP, it throws unless `defaultFlagHandler` is provided (in which case it logs and returns an empty `Flags` backed by `defaultFlagHandler`).
 
 ### Key SDK behaviours relevant to drills
 

@@ -102,23 +102,31 @@ services:
       - "8001:8001"   # flagsmith proxy (demo apps)
 
   # ──────────────────────────────────────────────────────────
-  # Demo apps — added in Phase 2
+  # Demo apps — reach Flagsmith ONLY through Toxiproxy
   # ──────────────────────────────────────────────────────────
-  # checkout-naive:
-  #   build: ./examples/checkout-naive
-  #   ports: ["3001:3000"]
-  #   environment:
-  #     FLAGSMITH_API_URL: http://toxiproxy:8001/api/v1/
-  #     FLAGSMITH_SERVER_KEY: ${FLAGSMITH_SERVER_KEY}
-  #   depends_on: [toxiproxy]
-  #
-  # checkout-hardened:
-  #   build: ./examples/checkout-hardened
-  #   ports: ["3002:3000"]
-  #   environment:
-  #     FLAGSMITH_API_URL: http://toxiproxy:8001/api/v1/
-  #     FLAGSMITH_SERVER_KEY: ${FLAGSMITH_SERVER_KEY}
-  #   depends_on: [toxiproxy]
+  checkout-naive:
+    build: ./examples/checkout-naive
+    restart: unless-stopped
+    ports:
+      - "4001:4001"
+    environment:
+      PORT: "4001"
+      FLAGSMITH_PROXY_URL: http://toxiproxy:8001/api/v1/
+      FLAGSMITH_SERVER_KEY: ${FLAGSMITH_SERVER_KEY}
+    depends_on:
+      - toxiproxy
+
+  checkout-hardened:
+    build: ./examples/checkout-hardened
+    restart: unless-stopped
+    ports:
+      - "4002:4002"
+    environment:
+      PORT: "4002"
+      FLAGSMITH_PROXY_URL: http://toxiproxy:8001/api/v1/
+      FLAGSMITH_SERVER_KEY: ${FLAGSMITH_SERVER_KEY}
+    depends_on:
+      - toxiproxy
 
 volumes:
   postgres_data:

@@ -1,11 +1,11 @@
 import express from 'express';
-import { Flagsmith } from '@flagsmith/nodejs';
+import { Flagsmith, DefaultFlag } from '@flagsmith/nodejs';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-// Load root .env
+// Load root .env if present (Docker Compose passes env vars directly)
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: resolve(__dirname, '../../../.env') });
 
@@ -16,8 +16,8 @@ const flagsmithUrl = process.env.FLAGSMITH_PROXY_URL || 'http://localhost:8001/a
 // ─── Schema Validation for Remote Config ────────────────────────────────────
 // Hardened: guarantees valid typed configuration even if Flagsmith serves malformed data
 const CheckoutConfigSchema = z.object({
-  maxItems: z.number().int().positive().default(1),
-  theme: z.string().default('default'),
+  maxItems: z.number().int().positive(),
+  theme: z.string().min(1),
 });
 
 type CheckoutConfig = z.infer<typeof CheckoutConfigSchema>;
@@ -30,34 +30,41 @@ const SAFE_FALLBACK_CONFIG: CheckoutConfig = {
 // ─── Hardened Flagsmith Client ──────────────────────────────────────────────
 // Best practices implemented:
 // 1. enableLocalEvaluation: true evaluates flags in-memory in < 1ms
-// 2. defaultFlagHandler: returns safe fallback instead of throwing
-// 3. environmentRefreshIntervalSeconds: 5 polls in background, decoupling user traffic
+// 2. defaultFlagHandler: returns safe DefaultFlag instead of throwing
+// 3. requestTimeoutSeconds: 1, retries: 1, requestRetryDelayMilliseconds: 100
+//    ensures fast fallback even on startup outage when no cache exists yet
+// 4. environmentRefreshIntervalSeconds: 5 polls in background, decoupling user traffic
 const flagsmith = new Flagsmith({
   environmentKey: process.env.FLAGSMITH_SERVER_KEY || '',
   apiUrl: flagsmithUrl,
   enableLocalEvaluation: true,
   environmentRefreshIntervalSeconds: 5,
-  defaultFlagHandler: (_featureName: string) => ({
-    enabled: false,
-    value: JSON.stringify(SAFE_FALLBACK_CONFIG),
-    isDefault: true,
-  }),
+  requestTimeoutSeconds: 1,
+  retries: 1,
+  requestRetryDelayMilliseconds: 100,
+  defaultFlagHandler: (_featureName: string) =>
+    new DefaultFlag(JSON.stringify(SAFE_FALLBACK_CONFIG), false),
 });
 
 app.use(express.json());
 
-// Helper to safely parse and validate remote config with fallback
-function parseCheckoutConfig(raw: unknown): CheckoutConfig {
+/**
+ * Safely parses and validates remote config.
+ * Returns { valid: false, config: SAFE_FALLBACK_CONFIG } on malformed JSON or wrong types.
+ */
+function parseCheckoutConfig(raw: unknown): { valid: boolean; config: CheckoutConfig } {
   if (typeof raw !== 'string') {
-    return SAFE_FALLBACK_CONFIG;
+    return { valid: false, config: SAFE_FALLBACK_CONFIG };
   }
   try {
-    const json = JSON.parse(raw);
+    const json: unknown = JSON.parse(raw);
     const parsed = CheckoutConfigSchema.safeParse(json);
-    return parsed.success ? parsed.data : SAFE_FALLBACK_CONFIG;
+    if (!parsed.success) {
+      return { valid: false, config: SAFE_FALLBACK_CONFIG };
+    }
+    return { valid: true, config: parsed.data };
   } catch {
-    // Gracefully handle malformed JSON
-    return SAFE_FALLBACK_CONFIG;
+    return { valid: false, config: SAFE_FALLBACK_CONFIG };
   }
 }
 
@@ -69,18 +76,20 @@ app.get('/health', (_req, res) => {
 // ─── Probe Endpoint: /api/checkout/status ────────────────────────────────────
 app.get('/api/checkout/status', async (_req, res) => {
   try {
-    // In local evaluation mode, this evaluates in-memory from local document
     const flags = await flagsmith.getEnvironmentFlags();
     const enabled = flags.isFeatureEnabled('checkout_v2');
     const rawVal = flags.getFeatureValue('checkout_v2');
-    const config = parseCheckoutConfig(rawVal);
+    const parsed = parseCheckoutConfig(rawVal);
+
+    // If remote config is malformed or invalid type, safely fall back to v1 checkout
+    const safeEnabled = enabled && parsed.valid;
 
     res.json({
-      checkoutV2Enabled: enabled,
-      config,
+      checkoutV2Enabled: safeEnabled,
+      config: parsed.config,
     });
-  } catch (_err) {
-    // Even if local eval threw, serve safe fallback with HTTP 200
+  } catch {
+    // Even if Flagsmith fails completely, serve safe fallback with HTTP 200
     res.json({
       checkoutV2Enabled: false,
       config: SAFE_FALLBACK_CONFIG,
@@ -93,7 +102,9 @@ app.get('/', async (_req, res) => {
   let isV2 = false;
   try {
     const flags = await flagsmith.getEnvironmentFlags();
-    isV2 = flags.isFeatureEnabled('checkout_v2');
+    const enabled = flags.isFeatureEnabled('checkout_v2');
+    const parsed = parseCheckoutConfig(flags.getFeatureValue('checkout_v2'));
+    isV2 = enabled && parsed.valid;
   } catch {
     isV2 = false;
   }
@@ -138,5 +149,5 @@ app.get('/', async (_req, res) => {
 app.listen(port, () => {
   console.log(`[checkout-hardened] listening on http://localhost:${port}`);
   console.log(`[checkout-hardened] Flagsmith Proxy URL: ${flagsmithUrl}`);
-  console.log(`[checkout-hardened] Local evaluation active (interval: 5s)`);
+  console.log(`[checkout-hardened] Local evaluation active (interval: 5s, timeout: 1s, retries: 1)`);
 });

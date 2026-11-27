@@ -87,6 +87,8 @@ export interface DrillContext {
 export interface Drill {
   readonly id: string;
   readonly description: string;
+  /** Optional pre-flight check. Return a reason string to mark SKIPPED without mutating anything. */
+  shouldSkip?(ctx: DrillContext): Promise<string | null> | string | null;
   setup(ctx: DrillContext): Promise<void>;
   inject(ctx: DrillContext): Promise<void>;
   observe(ctx: DrillContext): Promise<DrillResult>;

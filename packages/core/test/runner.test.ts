@@ -55,6 +55,28 @@ describe('runDrill runner lifecycle and contracts', () => {
     }
   });
 
+  it('returns SKIPPED without calling setup or inject when shouldSkip returns a reason', async () => {
+    const setupFn = vi.fn();
+    const injectFn = vi.fn();
+    const restoreFn = vi.fn();
+    const mockDrill: Drill = {
+      id: 'skip-drill',
+      description: 'skips safely',
+      shouldSkip: () => 'Destructive mode disabled',
+      setup: setupFn,
+      inject: injectFn,
+      observe: vi.fn(),
+      restore: restoreFn,
+    };
+
+    const res = await runDrill(mockDrill, dummyCtx);
+    expect(res.status).toBe('SKIPPED');
+    expect(res.remediationHint).toBe('Destructive mode disabled');
+    expect(setupFn).not.toHaveBeenCalled();
+    expect(injectFn).not.toHaveBeenCalled();
+    expect(restoreFn).not.toHaveBeenCalled();
+  });
+
   it('marks ERROR if baseline fails before drill starts', async () => {
     const mockDrill: Drill = {
       id: 'never-runs',

@@ -1,6 +1,6 @@
 target:
   baseUrl: "http://localhost:4002"
-  restartCommand: "pnpm --filter @flagdrill/checkout-hardened start"
+  restartCommand: "docker compose restart checkout-hardened"
 
 flagsmith:
   apiUrl: "http://localhost:8000"
@@ -23,6 +23,9 @@ probes:
       checkoutV2Enabled: false
     safeFallback:
       checkoutV2Enabled: false
+      config:
+        maxItems: 1
+        theme: "default"
 
 thresholds:
   maxP95LatencyMs: 2000

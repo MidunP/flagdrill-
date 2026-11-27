@@ -46,6 +46,23 @@ export async function runDrill(
   const startMs = performance.now();
   let result: DrillResult;
 
+  // ── 0. Optional Skip Check ─────────────────────────────────────────────────
+  const skipReason = await drill.shouldSkip?.(ctx);
+  if (skipReason) {
+    logEvidence('drill_skipped', { reason: skipReason });
+    return {
+      id: drill.id,
+      status: 'SKIPPED',
+      measurements: {
+        durationMs: 0,
+        probeCount: 0,
+        errorCount: 0,
+      },
+      evidence,
+      remediationHint: skipReason,
+    };
+  }
+
   try {
     // ── 1. Setup ───────────────────────────────────────────────────────────
     opts?.onProgress?.({ drillId: drill.id, phase: 'setup', message: 'Running setup' });

@@ -7,7 +7,7 @@ const SAMPLE_CONFIG = `# flagdrill.config.yml
 
 target:
   # Base URL of the app under test (no trailing slash)
-  baseUrl: "http://localhost:3001"
+  baseUrl: "http://localhost:4001"
   # Shell command to restart the app (needed for outage-startup drill)
   restartCommand: "docker compose restart checkout-naive"
 
@@ -39,9 +39,12 @@ probes:
     # What the response body should contain when the flag is OFF
     featureOff:
       checkoutV2Enabled: false
-    # Minimum acceptable response during an outage
+    # Minimum acceptable response during an outage or bad-config fallback
     safeFallback:
       checkoutV2Enabled: false
+      config:
+        maxItems: 1
+        theme: "default"
 
 thresholds:
   # slow-api drill: p95 response time must stay below this
