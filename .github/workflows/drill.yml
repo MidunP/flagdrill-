@@ -78,6 +78,11 @@ jobs:
               INIT_READY=1
               break
             fi
+            if docker compose ps -a --format json flagsmith-init | grep -q '"State":"exited"'; then
+              echo "flagsmith-init exited without expected output:"
+              docker compose logs flagsmith-init
+              exit 1
+            fi
             sleep 2
           done
           if [ "$INIT_READY" -ne 1 ]; then

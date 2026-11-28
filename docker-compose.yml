@@ -69,8 +69,6 @@ services:
       flagsmith:
         condition: service_healthy
     command:
-      - python
-      - /app/manage.py
       - shell
       - -c
       - |
