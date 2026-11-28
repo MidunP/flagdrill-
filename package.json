@@ -17,7 +17,7 @@
     "test:integration": "pnpm --filter @flagdrill/drills test:integration",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
-    "flagdrill": "tsx packages/cli/src/index.ts"
+    "flagdrill": "tsx --conditions=development packages/cli/src/index.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -50,21 +50,28 @@ export const FlagdrillConfigSchema = z.object({
     restartCommand: z.string().optional(),
   }),
 
-  flagsmith: z.object({
-    /** Direct URL to Flagsmith API — bypasses Toxiproxy. */
-    apiUrl: z.string().url().default('http://localhost:8000'),
-    /** Numeric project ID returned by `flagdrill seed`. */
-    projectId: z.number().int().positive(),
-    /** Client-side environment key (returned by seed). Used for reference. */
-    environmentKey: z.string().min(1),
-    /** Feature flag name under test. */
-    featureKey: z.string().min(1),
-    /**
-     * Remote config key (may be same as featureKey or different
-     * if the app reads config from a separate flag).
-     */
-    remoteConfigKey: z.string().min(1).optional(),
-  }),
+  flagsmith: z
+    .object({
+      /** Direct URL to Flagsmith API — bypasses Toxiproxy. */
+      apiUrl: z.string().url().default('http://localhost:8000'),
+      /** Numeric project ID returned by `flagdrill seed`. */
+      projectId: z.number().int().positive(),
+      /** Client-side environment key (returned by seed). Used for reference. */
+      environmentKey: z.string().min(1),
+      /** Primary feature flag name under test. */
+      featureKey: z.string().min(1).optional(),
+      /** Optional list of additional feature flags to sweep in matrix mode. */
+      featureKeys: z.array(z.string().min(1)).min(1).optional(),
+      /**
+       * Remote config key (may be same as featureKey or different
+       * if the app reads config from a separate flag).
+       */
+      remoteConfigKey: z.string().min(1).optional(),
+    })
+    .refine(
+      (fs) => Boolean(fs.featureKey) || (fs.featureKeys !== undefined && fs.featureKeys.length > 0),
+      { message: 'flagsmith.featureKey or flagsmith.featureKeys must be provided' },
+    ),
 
   toxiproxy: z.object({
     url: z.string().url().default('http://localhost:8474'),
@@ -134,4 +141,14 @@ export function parseFlagdrillConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): FlagdrillConfig {
   return FlagdrillConfigSchema.parse(interpolateConfigEnv(raw, env));
+}
+
+/**
+ * Returns the deduplicated list of configured feature keys (preserving order).
+ */
+export function getConfiguredFeatureKeys(flagsmith: FlagdrillConfig['flagsmith']): string[] {
+  const keys: string[] = [];
+  if (flagsmith.featureKey) keys.push(flagsmith.featureKey);
+  if (flagsmith.featureKeys) keys.push(...flagsmith.featureKeys);
+  return [...new Set(keys)];
 }

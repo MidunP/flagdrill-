@@ -206,9 +206,11 @@ FlagDrill is completely app-agnostic—all target URLs, HTTP probes, thresholds,
 
 ## Limitations & Scope
 
-- **Feature Versioning v2:** `PATCH /featurestates/{id}/` returns HTTP 400 when Flagsmith Feature Versioning v2 is enabled. FlagDrill's Compose stack disables versioning (`ENABLE_FEATURE_VERSIONING: "false"`); versioned environments would require implementing the draft/publish workflow documented in [`docs/api-notes.md`](docs/api-notes.md).
+- **Feature Versioning v2 supported:** Direct `PATCH /featurestates/{id}/` is used by default; when Flagsmith returns a Feature Versioning v2 HTTP `400` error, FlagDrill automatically falls back to creating and immediately publishing a new version via `POST /api/v1/environments/{environmentId}/features/{featureId}/versions/` (`publish_immediately: true`). (Note: environments with mandatory Change Requests enabled still require manual review.)
+- **Multi-flag matrix sweeps:** Configure `flagsmith.featureKey` for a single flag or `flagsmith.featureKeys: [flag_a, flag_b]` to sweep multiple feature flags sequentially in one run.
 - **Local-evaluation refresh window:** `bad-config` and `flag-missing` default to a 7s observation window (`thresholds.observeWindowSeconds`, default `7`) so apps with short local-eval refresh intervals observe the mutated state. Configure `thresholds.observeWindowSeconds` if your app uses a longer polling interval.
 - **Single Toxiproxy proxy per run:** Each run targets one Toxiproxy proxy (`toxiproxy.proxyName`) and evaluates all endpoints defined in `probes[]` (supporting custom `headers`, request `body`, and nested JSON assertions).
+- **Standalone compiled CLI:** Run `pnpm flagdrill <cmd>` during development or `pnpm build && node packages/cli/dist/index.js <cmd>` using compiled `dist/` exports.
 - **Intentionally out of scope:** Environment comparison/drift detection, flag dependency graphs, flag combination exploration, FlagDrill database/auth, VS Code extensions, dashboard replacements, and AI/LLM features.
 
 ---

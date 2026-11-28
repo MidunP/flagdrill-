@@ -23,6 +23,15 @@ class FlagsmithApiError extends Error {
   }
 }
 
+/** Converts a primitive Flagsmith feature_state_value into v2 FeatureStateValueSerializer input. */
+function toFlagsmithValueInput(val: string | number | boolean | null | undefined): Record<string, unknown> | undefined {
+  if (val === undefined) return undefined;
+  if (val === null) return { type: 'unicode', string_value: null };
+  if (typeof val === 'boolean') return { type: 'bool', boolean_value: val };
+  if (typeof val === 'number' && Number.isInteger(val)) return { type: 'int', integer_value: val };
+  return { type: 'unicode', string_value: String(val) };
+}
+
 /** Returns true when the error is a versioned-environment 400. */
 export function isVersioningError(err: unknown): boolean {
   return (
@@ -244,6 +253,56 @@ export class FlagsmithAdminClient {
       `/api/v1/environments/${envApiKey}/featurestates/${featureStateId}/`,
       patch,
     );
+  }
+
+  /**
+   * Updates a feature state across both unversioned and Feature Versioning v2 environments.
+   * Tries direct PATCH first; if Flagsmith returns a versioning 400 error and
+   * environmentId + featureId are available, creates and immediately publishes a new version.
+   */
+  async updateFeatureStateSafe(
+    envApiKey: string,
+    featureStateId: number,
+    patch: {
+      enabled?: boolean;
+      feature_state_value?: string | number | boolean | null;
+    },
+    ids?: {
+      environmentId?: number;
+      featureId?: number;
+    },
+  ): Promise<void> {
+    try {
+      await this.updateFeatureState(envApiKey, featureStateId, patch);
+    } catch (err: unknown) {
+      if (!isVersioningError(err) || !ids?.environmentId || !ids?.featureId) {
+        throw err;
+      }
+
+      const states = await this.getFeatureStates(envApiKey);
+      const current = states.find((s) => s.id === featureStateId);
+      const nextEnabled = patch.enabled ?? current?.enabled ?? false;
+      const nextRawValue =
+        'feature_state_value' in patch
+          ? patch.feature_state_value
+          : current?.feature_state_value;
+      const nextValuePayload = toFlagsmithValueInput(nextRawValue);
+
+      await this.req<unknown>(
+        'POST',
+        `/api/v1/environments/${ids.environmentId}/features/${ids.featureId}/versions/`,
+        {
+          publish_immediately: true,
+          feature_states_to_update: [
+            {
+              feature_segment: null,
+              enabled: nextEnabled,
+              ...(nextValuePayload !== undefined ? { feature_state_value: nextValuePayload } : {}),
+            },
+          ],
+        },
+      );
+    }
   }
 
   // ── SDK keys ──────────────────────────────────────────────────────────────

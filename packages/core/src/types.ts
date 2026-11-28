@@ -51,8 +51,12 @@ export interface DrillContext {
   flagsmithToken: string;
   /** Environment key (client-side). */
   envApiKey: string;
+  /** Numeric Flagsmith environment ID (used for Feature Versioning v2 fallback). */
+  environmentId?: number;
   projectId: number;
   featureKey: string;
+  /** Numeric Flagsmith feature ID (used for Feature Versioning v2 fallback). */
+  featureId?: number;
   /** Feature state ID for the flag under test. */
   featureStateId: number;
   /** Toxiproxy control URL. */

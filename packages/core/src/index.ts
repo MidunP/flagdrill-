@@ -1,4 +1,4 @@
-export { parseFlagdrillConfig, FlagdrillConfigSchema } from './config.js';
+export { parseFlagdrillConfig, getConfiguredFeatureKeys, FlagdrillConfigSchema } from './config.js';
 export type { FlagdrillConfig, Probe } from './config.js';
 
 export { executeProbe, executeAllProbes, matchesPattern } from './probe.js';

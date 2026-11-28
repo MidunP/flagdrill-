@@ -109,4 +109,14 @@ describe('@flagdrill/report', () => {
     expect(cmp).toContain('+50%');
     expect(cmp).toContain('FAIL -> PASS');
   });
+
+  it('matches code snippets for multi-flag prefixed drill IDs', () => {
+    const prefixedReport: FlagdrillRunReport = {
+      ...sampleReport,
+      results: [{ ...sampleReport.results[0]!, id: 'promo_banner:outage-runtime' }],
+    };
+    const html = renderHtmlReport(prefixedReport);
+    expect(html).toContain('promo_banner:outage-runtime');
+    expect(html).toContain('enableLocalEvaluation: true');
+  });
 });

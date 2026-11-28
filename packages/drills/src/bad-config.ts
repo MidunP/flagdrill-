@@ -21,6 +21,13 @@ export class BadConfigDrill implements Drill {
     });
   }
 
+  private versionIds(ctx: DrillContext): { environmentId?: number; featureId?: number } {
+    return {
+      ...(ctx.environmentId !== undefined ? { environmentId: ctx.environmentId } : {}),
+      ...(ctx.featureId !== undefined ? { featureId: ctx.featureId } : {}),
+    };
+  }
+
   async setup(ctx: DrillContext): Promise<void> {
     const admin = this.admin(ctx);
     const states = await admin.getFeatureStates(ctx.envApiKey);
@@ -35,16 +42,26 @@ export class BadConfigDrill implements Drill {
 
     // Ensure flag is enabled so app actually parses the remote config
     if (!state.enabled) {
-      await admin.updateFeatureState(ctx.envApiKey, ctx.featureStateId, { enabled: true });
+      await admin.updateFeatureStateSafe(
+        ctx.envApiKey,
+        ctx.featureStateId,
+        { enabled: true },
+        this.versionIds(ctx),
+      );
     }
   }
 
   async inject(ctx: DrillContext): Promise<void> {
     // Sub-phase 1: malformed JSON string
-    await this.admin(ctx).updateFeatureState(ctx.envApiKey, ctx.featureStateId, {
-      enabled: true,
-      feature_state_value: '{malformed-json-from-flagdrill',
-    });
+    await this.admin(ctx).updateFeatureStateSafe(
+      ctx.envApiKey,
+      ctx.featureStateId,
+      {
+        enabled: true,
+        feature_state_value: '{malformed-json-from-flagdrill',
+      },
+      this.versionIds(ctx),
+    );
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
@@ -60,10 +77,15 @@ export class BadConfigDrill implements Drill {
       event: 'inject_wrong_type_config',
       data: { feature_state_value: '"wrong-type-not-an-object"' },
     });
-    await this.admin(ctx).updateFeatureState(ctx.envApiKey, ctx.featureStateId, {
-      enabled: true,
-      feature_state_value: '"wrong-type-not-an-object"',
-    });
+    await this.admin(ctx).updateFeatureStateSafe(
+      ctx.envApiKey,
+      ctx.featureStateId,
+      {
+        enabled: true,
+        feature_state_value: '"wrong-type-not-an-object"',
+      },
+      this.versionIds(ctx),
+    );
 
     const phase2 = await observeFallbackWindow(ctx, 'wrong_type', evidence);
 
@@ -89,10 +111,15 @@ export class BadConfigDrill implements Drill {
 
   async restore(ctx: DrillContext): Promise<void> {
     if (!this.snapshot) return;
-    await this.admin(ctx).updateFeatureState(ctx.envApiKey, ctx.featureStateId, {
-      enabled: this.snapshot.enabled,
-      feature_state_value: this.snapshot.value,
-    });
+    await this.admin(ctx).updateFeatureStateSafe(
+      ctx.envApiKey,
+      ctx.featureStateId,
+      {
+        enabled: this.snapshot.enabled,
+        feature_state_value: this.snapshot.value,
+      },
+      this.versionIds(ctx),
+    );
 
     await waitForRecovery(ctx, 8000);
   }

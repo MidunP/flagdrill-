@@ -118,12 +118,18 @@ export class FlagMissingDrill implements Drill {
         typeof s.feature === 'number' ? s.feature === recreated.id : s.feature.id === recreated.id,
       );
       if (fs) {
-        await admin.updateFeatureState(backup.envApiKey, fs.id, {
-          enabled: backup.enabled,
-          feature_state_value: backup.value,
-        });
+        await admin.updateFeatureStateSafe(
+          backup.envApiKey,
+          fs.id,
+          {
+            enabled: backup.enabled,
+            feature_state_value: backup.value,
+          },
+          { environmentId: fs.environment, featureId: recreated.id },
+        );
         if (backup.envApiKey === ctx.envApiKey) {
           ctx.featureStateId = fs.id;
+          ctx.featureId = recreated.id;
         }
       }
     }

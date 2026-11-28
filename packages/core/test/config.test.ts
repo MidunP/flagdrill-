@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseFlagdrillConfig } from '../src/config.js';
+import { getConfiguredFeatureKeys, parseFlagdrillConfig } from '../src/config.js';
 
 describe('parseFlagdrillConfig', () => {
   it('parses valid minimal config', () => {
@@ -60,6 +60,24 @@ describe('parseFlagdrillConfig', () => {
     const parsed = parseFlagdrillConfig(raw);
     expect(parsed.probes[0]?.headers).toEqual({ Authorization: 'Bearer token', 'x-tenant': 'acme' });
     expect(parsed.thresholds.observeWindowSeconds).toBe(12);
+  });
+
+  it('supports multi-flag featureKeys and deduplicates configured keys', () => {
+    const raw = {
+      target: { baseUrl: 'http://localhost:3001' },
+      flagsmith: {
+        projectId: 1,
+        environmentKey: 'key',
+        featureKey: 'checkout_v2',
+        featureKeys: ['checkout_v2', 'promo_banner'],
+      },
+      toxiproxy: {},
+      probes: [{ path: '/api/checkout/status' }],
+      thresholds: {},
+    };
+
+    const parsed = parseFlagdrillConfig(raw);
+    expect(getConfiguredFeatureKeys(parsed.flagsmith)).toEqual(['checkout_v2', 'promo_banner']);
   });
 
   it('rejects invalid baseUrl', () => {

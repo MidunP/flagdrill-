@@ -14,20 +14,33 @@ export class KillSwitchDrill implements Drill {
     });
   }
 
+  private versionIds(ctx: DrillContext): { environmentId?: number; featureId?: number } {
+    return {
+      ...(ctx.environmentId !== undefined ? { environmentId: ctx.environmentId } : {}),
+      ...(ctx.featureId !== undefined ? { featureId: ctx.featureId } : {}),
+    };
+  }
+
   async setup(ctx: DrillContext): Promise<void> {
     const admin = this.admin(ctx);
     // Ensure feature is ON before testing the kill switch
-    await admin.updateFeatureState(ctx.envApiKey, ctx.featureStateId, {
-      enabled: true,
-    });
+    await admin.updateFeatureStateSafe(
+      ctx.envApiKey,
+      ctx.featureStateId,
+      { enabled: true },
+      this.versionIds(ctx),
+    );
   }
 
   async inject(ctx: DrillContext): Promise<void> {
     const admin = this.admin(ctx);
     // Trigger kill switch: disable flag via Admin API (bypasses Toxiproxy)
-    await admin.updateFeatureState(ctx.envApiKey, ctx.featureStateId, {
-      enabled: false,
-    });
+    await admin.updateFeatureStateSafe(
+      ctx.envApiKey,
+      ctx.featureStateId,
+      { enabled: false },
+      this.versionIds(ctx),
+    );
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
@@ -98,8 +111,11 @@ export class KillSwitchDrill implements Drill {
   async restore(ctx: DrillContext): Promise<void> {
     const admin = this.admin(ctx);
     // Restore feature to enabled state
-    await admin.updateFeatureState(ctx.envApiKey, ctx.featureStateId, {
-      enabled: true,
-    });
+    await admin.updateFeatureStateSafe(
+      ctx.envApiKey,
+      ctx.featureStateId,
+      { enabled: true },
+      this.versionIds(ctx),
+    );
   }
 }

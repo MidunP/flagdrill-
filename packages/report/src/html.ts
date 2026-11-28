@@ -136,7 +136,8 @@ function renderEvidence(r: DrillResult): string {
 }
 
 function renderDrillCard(r: DrillResult): string {
-  const snippet = r.status === 'FAIL' ? CODE_SNIPPETS[r.id] : undefined;
+  const baseDrillId = r.id.split(':').pop() ?? r.id;
+  const snippet = r.status === 'FAIL' ? (CODE_SNIPPETS[r.id] ?? CODE_SNIPPETS[baseDrillId]) : undefined;
   const openTimeline = r.status === 'FAIL' || r.status === 'ERROR' ? ' open' : '';
 
   return `

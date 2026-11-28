@@ -17,10 +17,12 @@ export async function doctorCommand(options: { config: string }): Promise<void> 
   }
 
   try {
-    const { featureStateId } = await connectFlagsmithTarget(config);
-    console.log(
-      `✓ Flagsmith Admin API (${config.flagsmith.apiUrl}) — feature '${config.flagsmith.featureKey}' stateId=${featureStateId}`,
-    );
+    const { targets } = await connectFlagsmithTarget(config);
+    for (const target of targets) {
+      console.log(
+        `✓ Flagsmith Admin API (${config.flagsmith.apiUrl}) — feature '${target.featureKey}' (id=${target.featureId}, stateId=${target.featureStateId})`,
+      );
+    }
   } catch (err: unknown) {
     failures++;
     console.error(`✗ Flagsmith check failed: ${err instanceof Error ? err.message : String(err)}`);

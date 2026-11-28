@@ -34,32 +34,18 @@ export async function runCommand(options: {
   }
 
   let adminToken: string;
-  let featureStateId: number;
+  let targets: Awaited<ReturnType<typeof connectFlagsmithTarget>>['targets'];
   try {
     const conn = await connectFlagsmithTarget(config);
     adminToken = conn.adminToken;
-    featureStateId = conn.featureStateId;
+    targets = conn.targets;
   } catch (err: unknown) {
     console.error('Failed to connect or resolve Flagsmith target:', err instanceof Error ? err.message : err);
     process.exit(2);
   }
 
-  // ── 4. Build Context ───────────────────────────────────────────────────────
-  const ctx: DrillContext = {
-    flagsmithApiUrl: config.flagsmith.apiUrl,
-    flagsmithToken: adminToken,
-    envApiKey: config.flagsmith.environmentKey,
-    projectId: config.flagsmith.projectId,
-    featureKey: config.flagsmith.featureKey,
-    featureStateId,
-    toxiproxyUrl: config.toxiproxy.url,
-    proxyName: config.toxiproxy.proxyName,
-    targetBaseUrl: config.target.baseUrl,
-    probes: config.probes,
-    thresholds: config.thresholds,
-    ...(config.target.restartCommand ? { restartCommand: config.target.restartCommand } : {}),
-    allowDestructive: config.allowDestructive,
-  };
+  const featureLabel = targets.map((t) => t.featureKey).join(', ');
+  const multiFlag = targets.length > 1;
 
   // ── 5. Emergency Cleanup Handler ───────────────────────────────────────────
   let activeDrillId: string | null = null;
@@ -67,7 +53,7 @@ export async function runCommand(options: {
     console.error(`\nReceived ${signal}! Resetting Toxiproxy...`);
     if (activeDrillId && ['kill-switch', 'bad-config', 'flag-missing'].includes(activeDrillId)) {
       console.error(
-        `Warning: '${activeDrillId}' was interrupted before restore() could finish; verify Flagsmith state for '${config.flagsmith.featureKey}'.`,
+        `Warning: '${activeDrillId}' was interrupted before restore() could finish; verify Flagsmith state for '${featureLabel}'.`,
       );
     }
     try {
@@ -106,32 +92,54 @@ export async function runCommand(options: {
   if (!options.json) {
     console.log('\n━━━ FlagDrill Runner ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
     console.log(`Target:      ${config.target.baseUrl}`);
-    console.log(`Feature:     ${config.flagsmith.featureKey}`);
-    console.log(`Drills:      ${drillsToRun.length} selected\n`);
+    console.log(`Feature(s):  ${featureLabel}`);
+    console.log(`Drills:      ${drillsToRun.length} selected (${targets.length} flag target(s))\n`);
   }
 
-  // ── 7. Run Drills Sequentially ─────────────────────────────────────────────
+  // ── 7. Run Drills Sequentially Across Configured Flag Targets ──────────────
   const results: DrillResult[] = [];
-  for (const drill of drillsToRun) {
-    activeDrillId = drill.id;
-    if (!options.json) {
-      process.stdout.write(`→ [${drill.id}] ${drill.description.slice(0, 50)}... `);
-    }
+  for (const target of targets) {
+    const ctx: DrillContext = {
+      flagsmithApiUrl: config.flagsmith.apiUrl,
+      flagsmithToken: adminToken,
+      envApiKey: config.flagsmith.environmentKey,
+      environmentId: target.environmentId,
+      projectId: config.flagsmith.projectId,
+      featureKey: target.featureKey,
+      featureId: target.featureId,
+      featureStateId: target.featureStateId,
+      toxiproxyUrl: config.toxiproxy.url,
+      proxyName: config.toxiproxy.proxyName,
+      targetBaseUrl: config.target.baseUrl,
+      probes: config.probes,
+      thresholds: config.thresholds,
+      ...(config.target.restartCommand ? { restartCommand: config.target.restartCommand } : {}),
+      allowDestructive: config.allowDestructive,
+    };
 
-    const res = await runDrill(drill, ctx);
-    activeDrillId = null;
-    results.push(res);
+    for (const drill of drillsToRun) {
+      const displayId = multiFlag ? `${target.featureKey}:${drill.id}` : drill.id;
+      activeDrillId = drill.id;
+      if (!options.json) {
+        process.stdout.write(`→ [${displayId}] ${drill.description.slice(0, 50)}... `);
+      }
 
-    if (!options.json) {
-      const statusSymbol =
-        res.status === 'PASS'
-          ? '✓ PASS'
-          : res.status === 'FAIL'
-          ? '✗ FAIL'
-          : res.status === 'SKIPPED'
-          ? '⊘ SKIPPED'
-          : '⚠ ERROR';
-      console.log(statusSymbol);
+      const rawRes = await runDrill(drill, ctx);
+      const res: DrillResult = multiFlag ? { ...rawRes, id: displayId } : rawRes;
+      activeDrillId = null;
+      results.push(res);
+
+      if (!options.json) {
+        const statusSymbol =
+          res.status === 'PASS'
+            ? '✓ PASS'
+            : res.status === 'FAIL'
+            ? '✗ FAIL'
+            : res.status === 'SKIPPED'
+            ? '⊘ SKIPPED'
+            : '⚠ ERROR';
+        console.log(statusSymbol);
+      }
     }
   }
 
@@ -140,7 +148,7 @@ export async function runCommand(options: {
   const runReport: FlagdrillRunReport = redactSecrets({
     generatedAt: new Date().toISOString(),
     targetBaseUrl: config.target.baseUrl,
-    featureKey: config.flagsmith.featureKey,
+    featureKey: featureLabel,
     scorecard,
     results,
   });

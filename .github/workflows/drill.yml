@@ -24,14 +24,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build all packages & verify compiled CLI binary
+        run: |
+          pnpm build
+          node packages/cli/dist/index.js list
+
       - name: Typecheck all packages
         run: pnpm typecheck
 
       - name: Lint all packages (strict unused/switch checks)
         run: pnpm lint
-
-      - name: Build all packages
-        run: pnpm build
 
       - name: Run unit tests
         run: pnpm test
@@ -52,6 +54,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages & verify compiled CLI binary
+        run: |
+          pnpm build
+          node packages/cli/dist/index.js list
 
       - name: Start Flagsmith, Postgres, and Toxiproxy
         run: docker compose up -d postgres flagsmith flagsmith-init toxiproxy

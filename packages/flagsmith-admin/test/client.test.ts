@@ -106,4 +106,51 @@ describe('FlagsmithAdminClient', () => {
     expect(features.map((f) => f.name)).toEqual(['flag_a', 'flag_b']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('falls back to Feature Versioning v2 publish_immediately on versioning 400 error', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        text: async () => 'Cannot update feature state directly when versioning is enabled',
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 10, feature: 3, enabled: true, feature_state_value: '{"maxItems":10}', environment: 4 }],
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({ uuid: 'ver-1', published: true }),
+      } as unknown as Response);
+    globalThis.fetch = fetchMock;
+
+    const client = new FlagsmithAdminClient({ baseUrl: 'http://localhost:8000', token: 'tok' });
+    await client.updateFeatureStateSafe(
+      'env_abc',
+      10,
+      { enabled: false },
+      { environmentId: 4, featureId: 3 },
+    );
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      'http://localhost:8000/api/v1/environments/4/features/3/versions/',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          publish_immediately: true,
+          feature_states_to_update: [
+            {
+              feature_segment: null,
+              enabled: false,
+              feature_state_value: { type: 'unicode', string_value: '{"maxItems":10}' },
+            },
+          ],
+        }),
+      }),
+    );
+  });
 });

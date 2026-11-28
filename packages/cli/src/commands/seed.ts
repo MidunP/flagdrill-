@@ -163,10 +163,15 @@ export async function seedCommand(): Promise<void> {
       const needsUpdate =
         !fs.enabled || fs.feature_state_value !== DEFAULT_FEATURE_VALUE;
       if (needsUpdate) {
-        await client.updateFeatureState(envApiKey, fs.id, {
-          enabled: true,
-          feature_state_value: DEFAULT_FEATURE_VALUE,
-        });
+        await client.updateFeatureStateSafe(
+          envApiKey,
+          fs.id,
+          {
+            enabled: true,
+            feature_state_value: DEFAULT_FEATURE_VALUE,
+          },
+          { environmentId: fs.environment, featureId },
+        );
         ok('Feature state updated: enabled=true, value set');
       } else {
         ok('Feature state already correct');

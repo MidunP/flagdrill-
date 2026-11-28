@@ -124,10 +124,9 @@ PATCH /api/v1/environments/<env_api_key>/featurestates/<fs_id>/
   Body: { "enabled": true }              # toggle
   Body: { "feature_state_value": "..." } # remote config change
 
-# If Feature Versioning v2 is on (returns 400), use:
-POST  /api/v1/environments/<env_api_key>/features/<feature_id>/versions/
-  Body: { "feature_states_to_update": [{ "enabled": true, ... }] }
-POST  /api/v1/environments/<env_api_key>/features/<feature_id>/versions/<uuid>/publish/
+# If Feature Versioning v2 is on (returns 400), FlagDrill automatically falls back to:
+POST  /api/v1/environments/<environment_id>/features/<feature_id>/versions/
+  Body: { "publish_immediately": true, "feature_states_to_update": [{ "feature_segment": null, "enabled": true, "feature_state_value": { "type": "unicode", "string_value": "..." } }] }
 ```
 
 #### SDK / Server Keys
