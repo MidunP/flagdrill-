@@ -1,5 +1,6 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from './types.js';
 import { executeAllProbes } from './probe.js';
+import { redactSecrets } from './redact.js';
 
 export interface RunDrillOptions {
   onProgress?: (event: { drillId: string; phase: 'setup' | 'inject' | 'observe' | 'restore'; message: string }) => void;
@@ -139,12 +140,22 @@ export async function runDrill(
   // ── 6. Post-restore Baseline Verification ────────────────────────────────
   const postErr = await checkBaseline(ctx);
   if (postErr) {
-    logEvidence('post_restore_baseline_failed', { error: postErr });
+    result.evidence.push({
+      timestamp: new Date().toISOString(),
+      event: 'post_restore_baseline_failed',
+      data: { error: postErr },
+    });
     result.status = 'ERROR';
     result.remediationHint = `Environment was restored but app baseline did not recover: ${postErr}`;
   } else {
-    logEvidence('post_restore_baseline_ok');
+    result.evidence.push({
+      timestamp: new Date().toISOString(),
+      event: 'post_restore_baseline_ok',
+    });
   }
+
+  result.evidence = redactSecrets(result.evidence);
+  result.remediationHint = redactSecrets(result.remediationHint);
 
   return result;
 }

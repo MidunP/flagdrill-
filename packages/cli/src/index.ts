@@ -72,7 +72,8 @@ program
     'Path to config file',
     'flagdrill.config.yml',
   )
-  .action((opts: { drill?: string; json: boolean; config: string }) => {
+  .option('-o, --output <path>', 'Path to save JSON run report', '.flagdrill/last-run.json')
+  .action((opts: { drill?: string; json: boolean; config: string; output?: string }) => {
     runCommand(opts).catch(die);
   });
 
@@ -92,13 +93,19 @@ program
   .command('compare <baseline> <candidate>')
   .description('Compare two FlagDrill JSON reports (e.g. naive vs hardened or main vs PR)')
   .option('--markdown', 'Output GitHub-flavored Markdown comparison', false)
+  .option('--fail-on-regression', 'Exit with code 1 if score drops or any passing drill fails', false)
   .option('--base-label <label>', 'Display label for baseline report')
   .option('--candidate-label <label>', 'Display label for candidate report')
   .action(
     (
       baseline: string,
       candidate: string,
-      opts: { markdown: boolean; baseLabel?: string; candidateLabel?: string },
+      opts: {
+        markdown: boolean;
+        failOnRegression?: boolean;
+        baseLabel?: string;
+        candidateLabel?: string;
+      },
     ) => {
       compareCommand(baseline, candidate, opts).catch(die);
     },

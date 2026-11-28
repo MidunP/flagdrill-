@@ -4,6 +4,7 @@ import {
   runDrill,
   computeScorecard,
   determineExitCode,
+  redactSecrets,
   type DrillContext,
   type DrillResult,
   type FlagdrillConfig,
@@ -13,10 +14,16 @@ import { ToxiproxyClient } from '@flagdrill/toxiproxy';
 import type { FlagdrillRunReport } from '@flagdrill/report';
 import { connectFlagsmithTarget, loadValidatedConfig } from '../utils/config-loader.js';
 
+function truncateText(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, maxLen - 3)}...`;
+}
+
 export async function runCommand(options: {
   drill?: string;
   json: boolean;
   config: string;
+  output?: string;
 }): Promise<void> {
   let config: FlagdrillConfig;
   try {
@@ -55,18 +62,27 @@ export async function runCommand(options: {
   };
 
   // ── 5. Emergency Cleanup Handler ───────────────────────────────────────────
-  const emergencyCleanup = async () => {
+  let activeDrillId: string | null = null;
+  const emergencyCleanup = async (signal: string) => {
+    console.error(`\nReceived ${signal}! Resetting Toxiproxy...`);
+    if (activeDrillId && ['kill-switch', 'bad-config', 'flag-missing'].includes(activeDrillId)) {
+      console.error(
+        `Warning: '${activeDrillId}' was interrupted before restore() could finish; verify Flagsmith state for '${config.flagsmith.featureKey}'.`,
+      );
+    }
     try {
       const toxi = new ToxiproxyClient({ baseUrl: config.toxiproxy.url });
       await toxi.reset();
     } catch {
       // Best-effort
     }
-  };
-  process.on('SIGINT', async () => {
-    console.log('\nInterrupted! Resetting Toxiproxy...');
-    await emergencyCleanup();
     process.exit(2);
+  };
+  process.on('SIGINT', () => {
+    void emergencyCleanup('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    void emergencyCleanup('SIGTERM');
   });
 
   // ── 6. Select Drills ───────────────────────────────────────────────────────
@@ -97,11 +113,13 @@ export async function runCommand(options: {
   // ── 7. Run Drills Sequentially ─────────────────────────────────────────────
   const results: DrillResult[] = [];
   for (const drill of drillsToRun) {
+    activeDrillId = drill.id;
     if (!options.json) {
       process.stdout.write(`→ [${drill.id}] ${drill.description.slice(0, 50)}... `);
     }
 
     const res = await runDrill(drill, ctx);
+    activeDrillId = null;
     results.push(res);
 
     if (!options.json) {
@@ -117,17 +135,17 @@ export async function runCommand(options: {
     }
   }
 
-  // ── 8. Persist Run Artifact (No Secrets) ───────────────────────────────────
+  // ── 8. Persist Run Artifact (Secrets Redacted) ─────────────────────────────
   const scorecard = computeScorecard(results);
-  const runReport: FlagdrillRunReport = {
+  const runReport: FlagdrillRunReport = redactSecrets({
     generatedAt: new Date().toISOString(),
     targetBaseUrl: config.target.baseUrl,
     featureKey: config.flagsmith.featureKey,
     scorecard,
     results,
-  };
+  });
 
-  const lastRunPath = resolve('.flagdrill/last-run.json');
+  const lastRunPath = resolve(options.output ?? '.flagdrill/last-run.json');
   mkdirSync(dirname(lastRunPath), { recursive: true });
   writeFileSync(lastRunPath, JSON.stringify(runReport, null, 2), 'utf8');
 
@@ -141,17 +159,17 @@ export async function runCommand(options: {
     );
 
     console.log('ID                 STATUS     DURATION   ERRORS  REMEDIATION');
-    console.log('─────────────────────────────────────────────────────────────────────────────');
+    console.log('────────────────────────────────────────────────────────────────────────────────────────');
     for (const r of results) {
       const id = r.id.padEnd(18);
       const status = r.status.padEnd(10);
       const duration = `${r.measurements.durationMs}ms`.padEnd(10);
       const errors = `${r.measurements.errorCount}/${r.measurements.probeCount}`.padEnd(8);
-      const hint = r.remediationHint.slice(0, 35);
+      const hint = truncateText(r.remediationHint, 48);
       console.log(`${id} ${status} ${duration} ${errors} ${hint}`);
     }
-    console.log('─────────────────────────────────────────────────────────────────────────────');
-    console.log('Saved last run to .flagdrill/last-run.json. Run `flagdrill report` for HTML/JSON.\n');
+    console.log('────────────────────────────────────────────────────────────────────────────────────────');
+    console.log(`Saved last run to ${options.output ?? '.flagdrill/last-run.json'}. Run \`flagdrill report\` for HTML/JSON.\n`);
   }
 
   process.exit(determineExitCode(scorecard));

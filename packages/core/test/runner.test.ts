@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { runDrill } from '../src/runner.js';
+import { redactSecrets } from '../src/redact.js';
 import type { Drill, DrillContext } from '../src/types.js';
 
 describe('runDrill runner lifecycle and contracts', () => {
@@ -99,6 +100,48 @@ describe('runDrill runner lifecycle and contracts', () => {
       expect(res.status).toBe('ERROR');
       expect(mockDrill.inject).not.toHaveBeenCalled();
       expect(mockDrill.observe).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('records post_restore_baseline_ok and redacts secret tokens in evidence', async () => {
+    const passingDrill: Drill = {
+      id: 'passing-drill',
+      description: 'passes cleanly',
+      setup: vi.fn().mockResolvedValue(undefined),
+      inject: vi.fn().mockResolvedValue(undefined),
+      observe: vi.fn().mockResolvedValue({
+        id: 'passing-drill',
+        status: 'PASS',
+        measurements: { durationMs: 10, probeCount: 1, errorCount: 0 },
+        evidence: [
+          {
+            timestamp: '2026-11-28T00:00:00.000Z',
+            event: 'leaked_check',
+            data: { header: 'Bearer super-secret-jwt-123', key: 'ser.abcdef123456' },
+          },
+        ],
+        remediationHint: 'Passed with Token mysecret999',
+      }),
+      restore: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ status: 'ok' }),
+    } as unknown as Response);
+
+    try {
+      const res = await runDrill(passingDrill, dummyCtx);
+      expect(res.status).toBe('PASS');
+      expect(res.evidence.some((e) => e.event === 'post_restore_baseline_ok')).toBe(true);
+      const serialized = JSON.stringify(res);
+      expect(serialized).not.toContain('super-secret-jwt-123');
+      expect(serialized).not.toContain('ser.abcdef123456');
+      expect(serialized).not.toContain('mysecret999');
+      expect(redactSecrets({ auth: 'Bearer abcdefgh' }).auth).toBe('Bearer [REDACTED]');
     } finally {
       globalThis.fetch = originalFetch;
     }

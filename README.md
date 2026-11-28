@@ -6,6 +6,18 @@ FlagDrill is a CLI chaos-testing harness for applications powered by self-hosted
 
 ---
 
+## Executive Summary
+
+Feature flags sit directly on revenue-critical request paths. When flag delivery degrades in production—through network outages, multi-second API latency, blackholed TCP sockets, corrupt remote config payloads, or missing flags—unverified SDK integrations turn minor control-plane incidents into customer-facing `500` outages.
+
+**FlagDrill** turns flag resilience into a repeatable, automated pre-deploy gate:
+
+- **Proves failure survival before production:** Injects real network, socket, startup, and data-plane faults without altering application code.
+- **Quantifies SLA compliance:** Measures exact `p95` request latency, kill-switch propagation time (`timeToKillSeconds`), error rate, and a `0–100%` resilience score.
+- **Enforces CI/CD quality gates:** Exits `0` (pass), `1` (resilience failure), or `2` (harness error), detects regressions across runs via `flagdrill compare --fail-on-regression`, and publishes interactive HTML scorecards + GitHub Job Summaries.
+
+---
+
 ## The Problem
 
 Feature flags sit on the critical request path of modern applications. Teams configure Flagsmith in development where the API responds in 5 ms and always returns clean JSON—and never test what happens in production when:
@@ -68,6 +80,22 @@ flagdrill CLI ── Admin API (direct :8000) ───────────>
 
 - **Target apps** talk to Flagsmith **only through Toxiproxy** (`http://toxiproxy:8001/api/v1/` inside Compose), letting FlagDrill simulate network blackouts and latency without modifying the app.
 - **FlagDrill CLI** talks to Flagsmith's Management/Admin API **directly on port `8000`**, bypassing Toxiproxy so kill-switch, bad-config, and restoration calls continue working during simulated outages.
+
+---
+
+## CLI Reference
+
+Run any command locally via `pnpm flagdrill <command>` (or built binary `flagdrill <command>`):
+
+| Command | Purpose | Key Options |
+|---|---|---|
+| `flagdrill init` | Generates a starter `flagdrill.config.yml` | `--force` |
+| `flagdrill seed` | Provisions Flagsmith org/project/env/flag/server key + Toxiproxy proxy, saves `.env` | — |
+| `flagdrill list` | Lists all 7 built-in chaos drills and descriptions | — |
+| `flagdrill doctor` | Preflight-checks YAML config, Flagsmith Admin API, Toxiproxy proxy, and baseline probes | `-c, --config <path>` |
+| `flagdrill run` | Executes chaos drills, persists redacted JSON run artifact, exits `0`/`1`/`2` | `-c <path>`, `-d <ids>`, `-o <path>`, `--json` |
+| `flagdrill report` | Generates self-contained `report.html`, `report.json`, and optional `report.md` | `-o <dir>`, `-i <path>`, `--markdown` |
+| `flagdrill compare` | Diffs two JSON runs (`baseline` vs `candidate`) for score and per-drill regressions | `--markdown`, `--fail-on-regression`, `--base-label`, `--candidate-label` |
 
 ---
 
@@ -162,16 +190,17 @@ FlagDrill is completely app-agnostic—all target URLs, HTTP probes, thresholds,
 
 ---
 
-## Safety Warnings
+## Safety & Secret Hygiene
 
 - **NEVER run FlagDrill against production Flagsmith or production applications.**
-  - `outage-runtime` and `outage-startup` disable the Toxiproxy listener, severing flag delivery for **every client** routed through that proxy.
+  - `outage-runtime`, `hung-connection`, and `outage-startup` disable or stall the Toxiproxy listener, severing flag delivery for **every client** routed through that proxy.
   - `slow-api` adds 5,000 ms latency to all proxy traffic.
   - `bad-config` and `kill-switch` mutate live feature flag states in the configured Flagsmith environment.
 - **`flag-missing` is doubly gated:**
   - It is `SKIPPED` unless `allowDestructive: true` is explicitly set in config.
   - Even when enabled, FlagDrill refuses to delete a feature unless the Flagsmith project name contains `"drill"` (e.g., `flagdrill-demo`), preventing accidental deletion across environments in a real project.
-- **Secrets hygiene:** Never commit `.env` or API tokens. Config YAML supports `${ENV_VAR}` placeholders, and `flagdrill seed` masks keys in console output.
+- **Secrets hygiene & redaction:** Never commit `.env` or API tokens. Config YAML supports `${ENV_VAR}` placeholders, `flagdrill seed` masks keys in console output, and `@flagdrill/core` + `@flagdrill/report` automatically redact `Bearer ...`, `Token ...`, and `ser.*` key patterns from persisted `.flagdrill/last-run.json`, `report.json`, `report.html`, and `report.md` artifacts.
+- **Graceful signal cleanup:** `SIGINT` and `SIGTERM` trigger best-effort `POST /reset` on Toxiproxy and warn if a state-mutating Flagsmith drill was interrupted.
 
 ---
 
@@ -187,17 +216,19 @@ FlagDrill is completely app-agnostic—all target URLs, HTTP probes, thresholds,
 ## Tests & CI
 
 ```bash
-# Typecheck all workspace packages
+# Typecheck, strict lint (unused locals/params & switch checks), and build all packages
 pnpm typecheck
+pnpm lint
+pnpm build
 
-# Unit tests (config validation, deep probe matching, scoring/exit codes, runner restore-on-failure, P1 guards, HTML report)
+# Unit tests across all 6 tested workspace packages
 pnpm test
 
 # Real integration test against the live Docker Compose stack
 pnpm test:integration
 ```
 
-GitHub Actions workflow [`.github/workflows/drill.yml`](.github/workflows/drill.yml) runs typechecks, unit tests, spins up the Compose stack, runs integration tests, executes FlagDrill against both demo apps, and uploads `report.html` and `report.json` as build artifacts.
+GitHub Actions workflow [`.github/workflows/drill.yml`](.github/workflows/drill.yml) runs typechecks, strict lint, workspace builds, unit tests, spins up the Compose stack, runs `flagdrill doctor`, integration tests, full drill runs against both demo apps, publishes a comparison scorecard to `$GITHUB_STEP_SUMMARY`, and uploads `report.html`, `report.json`, and `report.md` as build artifacts.
 
 ---
 

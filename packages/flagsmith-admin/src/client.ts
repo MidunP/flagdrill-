@@ -86,12 +86,17 @@ export class FlagsmithAdminClient {
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
+    const targetUrl = path.startsWith('http://') || path.startsWith('https://')
+      ? path
+      : `${this.baseUrl}${path}`;
+
+    const res = await fetch(targetUrl, {
       method,
       headers: {
         Authorization: `Token ${this.token}`,
         'Content-Type': 'application/json',
       },
+      signal: AbortSignal.timeout(15_000),
       ...(body !== undefined && { body: JSON.stringify(body) }),
     } as RequestInit);
 
@@ -106,14 +111,25 @@ export class FlagsmithAdminClient {
   }
 
   private async list<T>(path: string): Promise<T[]> {
-    const data = await this.req<Paginated<T> | T[]>('GET', path);
-    if (Array.isArray(data)) {
-      return data;
+    const collected: T[] = [];
+    let nextPath: string | null = path;
+    const maxPages = 50;
+
+    for (let page = 0; page < maxPages && nextPath; page++) {
+      const data: Paginated<T> | T[] = await this.req<Paginated<T> | T[]>('GET', nextPath);
+      if (Array.isArray(data)) {
+        collected.push(...data);
+        break;
+      }
+      if (data && Array.isArray(data.results)) {
+        collected.push(...data.results);
+        nextPath = data.next;
+      } else {
+        break;
+      }
     }
-    if (data && Array.isArray((data as Paginated<T>).results)) {
-      return (data as Paginated<T>).results;
-    }
-    return [];
+
+    return collected;
   }
 
   // ── organisations ─────────────────────────────────────────────────────────

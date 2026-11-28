@@ -1,4 +1,4 @@
-import type { DrillResult, DrillStatus } from './types.js';
+import type { DrillResult } from './types.js';
 
 export interface Scorecard {
   total: number;

@@ -27,6 +27,9 @@ jobs:
       - name: Typecheck all packages
         run: pnpm typecheck
 
+      - name: Lint all packages (strict unused/switch checks)
+        run: pnpm lint
+
       - name: Build all packages
         run: pnpm build
 

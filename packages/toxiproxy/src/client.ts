@@ -40,6 +40,7 @@ export class ToxiproxyClient {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(10_000),
       ...(body !== undefined && { body: JSON.stringify(body) }),
     } as RequestInit);
 

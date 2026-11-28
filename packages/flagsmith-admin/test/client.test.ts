@@ -75,4 +75,35 @@ describe('FlagsmithAdminClient', () => {
       expect(isVersioningError(err)).toBe(true);
     }
   });
+
+  it('follows DRF pagination next links across multiple pages', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          count: 2,
+          next: 'http://localhost:8000/api/v1/projects/1/features/?page=2',
+          previous: null,
+          results: [{ id: 1, name: 'flag_a', description: '', default_enabled: true, initial_value: null, project: 1 }],
+        }),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          count: 2,
+          next: null,
+          previous: null,
+          results: [{ id: 2, name: 'flag_b', description: '', default_enabled: false, initial_value: null, project: 1 }],
+        }),
+      } as unknown as Response);
+    globalThis.fetch = fetchMock;
+
+    const client = new FlagsmithAdminClient({ baseUrl: 'http://localhost:8000', token: 'tok' });
+    const features = await client.getFeatures(1);
+    expect(features.map((f) => f.name)).toEqual(['flag_a', 'flag_b']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

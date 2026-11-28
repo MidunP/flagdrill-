@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlagdrillRunReport } from '@flagdrill/report';
-import { compareCommand } from '../src/commands/compare.js';
+import { compareCommand, detectRegression } from '../src/commands/compare.js';
 import { reportCommand } from '../src/commands/report.js';
 import { loadValidatedConfig } from '../src/utils/config-loader.js';
 
@@ -94,5 +94,12 @@ thresholds:
     const printed = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
     expect(printed).toContain('naive vs hardened');
     expect(printed).toContain('+100%');
+
+    // Verify regression detection flags PASS -> FAIL transitions
+    expect(detectRegression(candReport, baseReport)).toEqual([
+      'Score dropped from 100% to 0%',
+      'outage-runtime regressed (PASS -> FAIL)',
+    ]);
+    expect(detectRegression(baseReport, candReport)).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import type { DrillResult, DrillStatus } from '@flagdrill/core';
+import { redactSecrets, type DrillResult, type DrillStatus } from '@flagdrill/core';
 import type { FlagdrillRunReport } from './types.js';
 
 const CODE_SNIPPETS: Record<string, string> = {
@@ -175,7 +175,8 @@ function renderDrillCard(r: DrillResult): string {
  * Generates a single self-contained HTML resilience report with inline CSS.
  */
 export function renderHtmlReport(report: FlagdrillRunReport): string {
-  const { scorecard, results } = report;
+  const safeReport = redactSecrets(report);
+  const { scorecard, results } = safeReport;
   const executed = scorecard.passed + scorecard.failed + scorecard.errored;
   const accent = scoreColor(scorecard.scorePercent);
 
@@ -184,7 +185,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlagDrill Resilience Scorecard — ${escapeHtml(report.targetBaseUrl)}</title>
+  <title>FlagDrill Resilience Scorecard — ${escapeHtml(safeReport.targetBaseUrl)}</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -492,9 +493,9 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
         <div class="brand">FlagDrill Resilience Scorecard</div>
         <h1>Feature Flag Chaos Report</h1>
         <div class="meta">
-          <span>Target: <strong>${escapeHtml(report.targetBaseUrl)}</strong></span>
-          <span>Flag: <strong>${escapeHtml(report.featureKey)}</strong></span>
-          <span>Generated: <strong>${escapeHtml(report.generatedAt)}</strong></span>
+          <span>Target: <strong>${escapeHtml(safeReport.targetBaseUrl)}</strong></span>
+          <span>Flag: <strong>${escapeHtml(safeReport.featureKey)}</strong></span>
+          <span>Generated: <strong>${escapeHtml(safeReport.generatedAt)}</strong></span>
         </div>
       </div>
 

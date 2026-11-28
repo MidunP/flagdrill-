@@ -10,6 +10,8 @@ export type { Scorecard } from './scoring.js';
 export { runDrill } from './runner.js';
 export type { RunDrillOptions } from './runner.js';
 
+export { redactSecrets, redactSecretString } from './redact.js';
+
 export type {
   Drill,
   DrillContext,

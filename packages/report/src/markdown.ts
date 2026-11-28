@@ -1,4 +1,4 @@
-import type { DrillResult, DrillStatus } from '@flagdrill/core';
+import { redactSecrets, type DrillResult, type DrillStatus } from '@flagdrill/core';
 import type { FlagdrillRunReport } from './types.js';
 
 function statusBadge(status: DrillStatus): string {
@@ -37,16 +37,17 @@ export function renderMarkdownSummary(
   report: FlagdrillRunReport,
   heading = 'FlagDrill Resilience Scorecard',
 ): string {
-  const { scorecard, results } = report;
+  const safeReport = redactSecrets(report);
+  const { scorecard, results } = safeReport;
   const executed = scorecard.passed + scorecard.failed + scorecard.errored;
 
   const lines: string[] = [
     `## ${heading}`,
     '',
-    `- **Target:** \`${report.targetBaseUrl}\``,
-    `- **Flag:** \`${report.featureKey}\``,
+    `- **Target:** \`${safeReport.targetBaseUrl}\``,
+    `- **Flag:** \`${safeReport.featureKey}\``,
     `- **Score:** **${scorecard.scorePercent}%** (${scorecard.passed}/${executed} executed passed, ${scorecard.skipped} skipped)`,
-    `- **Generated:** ${report.generatedAt}`,
+    `- **Generated:** ${safeReport.generatedAt}`,
     '',
     '| Drill | Status | Metrics | Details |',
     '|---|---|---|---|',
