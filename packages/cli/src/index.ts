@@ -10,6 +10,9 @@ import { initCommand } from './commands/init.js';
 import { seedCommand } from './commands/seed.js';
 import { runCommand } from './commands/run.js';
 import { reportCommand } from './commands/report.js';
+import { listCommand } from './commands/list.js';
+import { doctorCommand } from './commands/doctor.js';
+import { compareCommand } from './commands/compare.js';
 
 const program = new Command();
 
@@ -41,11 +44,28 @@ program
     seedCommand().catch(die);
   });
 
+// ─── list ────────────────────────────────────────────────────────────────────
+program
+  .command('list')
+  .description('List all built-in chaos drills')
+  .action(() => {
+    listCommand().catch(die);
+  });
+
+// ─── doctor ──────────────────────────────────────────────────────────────────
+program
+  .command('doctor')
+  .description('Verify config, Flagsmith Admin API, Toxiproxy, and baseline probe health')
+  .option('-c, --config <path>', 'Path to config file', 'flagdrill.config.yml')
+  .action((opts: { config: string }) => {
+    doctorCommand(opts).catch(die);
+  });
+
 // ─── run ─────────────────────────────────────────────────────────────────────
 program
   .command('run')
   .description('Run drills against the target app')
-  .option('-d, --drill <id>', 'Run a single drill by ID')
+  .option('-d, --drill <ids>', 'Run one or more drills by ID (comma-separated)')
   .option('--json', 'Output results as JSON instead of a table', false)
   .option(
     '-c, --config <path>',
@@ -59,12 +79,30 @@ program
 // ─── report ──────────────────────────────────────────────────────────────────
 program
   .command('report')
-  .description('Generate report.html and report.json from the last run')
+  .description('Generate report.html and report.json (and optional Markdown) from the last run')
   .option('-o, --output <dir>', 'Output directory', '.')
   .option('-i, --input <path>', 'Path to last-run JSON file', '.flagdrill/last-run.json')
-  .action((opts: { output: string; input: string }) => {
+  .option('--markdown', 'Also write report.md summary', false)
+  .action((opts: { output: string; input: string; markdown: boolean }) => {
     reportCommand(opts).catch(die);
   });
+
+// ─── compare ─────────────────────────────────────────────────────────────────
+program
+  .command('compare <baseline> <candidate>')
+  .description('Compare two FlagDrill JSON reports (e.g. naive vs hardened or main vs PR)')
+  .option('--markdown', 'Output GitHub-flavored Markdown comparison', false)
+  .option('--base-label <label>', 'Display label for baseline report')
+  .option('--candidate-label <label>', 'Display label for candidate report')
+  .action(
+    (
+      baseline: string,
+      candidate: string,
+      opts: { markdown: boolean; baseLabel?: string; candidateLabel?: string },
+    ) => {
+      compareCommand(baseline, candidate, opts).catch(die);
+    },
+  );
 
 program.parse(process.argv);
 

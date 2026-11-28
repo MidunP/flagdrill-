@@ -77,6 +77,7 @@ flagdrill CLI ── Admin API (direct :8000) ───────────>
 |---|---|---|---|---|
 | `outage-runtime` | **P0** | Disables Toxiproxy (`enabled: false`) while app is running | No 5xx; responses match last known state or `safeFallback` | Re-enables Toxiproxy & checks baseline |
 | `slow-api` | **P0** | Adds `5000 ms` latency toxic via Toxiproxy | Probe `p95` latency stays under `maxP95LatencyMs` with 0 errors | Removes latency toxic & checks baseline |
+| `hung-connection` | **P0** | Injects Toxiproxy `timeout=0` toxic (blackholed TCP socket that hangs forever) | App cuts off/bypasses stalled sockets with 0 errors and low `p95` | Removes timeout toxic & checks baseline |
 | `kill-switch` | **P0** | Disables flag via Flagsmith Admin API (`enabled: false`) | App reflects `featureOff` within `maxTimeToKillSeconds`; reports time-to-kill | Re-enables flag & checks baseline |
 | `outage-startup` | **P1** | Disables Toxiproxy, then executes `target.restartCommand` | App boots within 15s, no 5xx, serves `safeFallback` | Re-enables Toxiproxy & waits for recovery |
 | `bad-config` | **P1** | Sets remote config to malformed JSON, then a wrong-type string | No 5xx; uses `safeFallback` instead of leaking corrupt config | Restores original state & value |
@@ -150,10 +151,13 @@ FlagDrill is completely app-agnostic—all target URLs, HTTP probes, thresholds,
 
    allowDestructive: false
    ```
-4. Run drills against your app:
+4. Verify connectivity and run drills against your app:
    ```bash
+   pnpm flagdrill list
+   pnpm flagdrill doctor -c flagdrill.config.yml
    pnpm flagdrill run -c flagdrill.config.yml
-   pnpm flagdrill report
+   pnpm flagdrill report --markdown
+   pnpm flagdrill compare ./artifacts/naive/report.json ./artifacts/hardened/report.json
    ```
 
 ---
@@ -174,8 +178,8 @@ FlagDrill is completely app-agnostic—all target URLs, HTTP probes, thresholds,
 ## Limitations & Scope
 
 - **Feature Versioning v2:** `PATCH /featurestates/{id}/` returns HTTP 400 when Flagsmith Feature Versioning v2 is enabled. FlagDrill's Compose stack disables versioning (`ENABLE_FEATURE_VERSIONING: "false"`); versioned environments would require implementing the draft/publish workflow documented in [`docs/api-notes.md`](docs/api-notes.md).
-- **Local-evaluation refresh window:** `bad-config` and `flag-missing` poll for 7 seconds per check so apps with short local-eval refresh intervals (e.g. 5s in `checkout-hardened`) observe the mutated state. Apps configured with longer refresh intervals (e.g. 60s default) should lower their drill environment's `environmentRefreshIntervalSeconds`.
-- **Single proxy & single primary probe:** Each run targets one Toxiproxy proxy and uses `probes[0]` for drill baseline and observation checks.
+- **Local-evaluation refresh window:** `bad-config` and `flag-missing` default to a 7s observation window (`thresholds.observeWindowSeconds`, default `7`) so apps with short local-eval refresh intervals observe the mutated state. Configure `thresholds.observeWindowSeconds` if your app uses a longer polling interval.
+- **Single Toxiproxy proxy per run:** Each run targets one Toxiproxy proxy (`toxiproxy.proxyName`) and evaluates all endpoints defined in `probes[]` (supporting custom `headers`, request `body`, and nested JSON assertions).
 - **Intentionally out of scope:** Environment comparison/drift detection, flag dependency graphs, flag combination exploration, FlagDrill database/auth, VS Code extensions, dashboard replacements, and AI/LLM features.
 
 ---

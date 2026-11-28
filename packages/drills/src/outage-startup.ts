@@ -1,8 +1,9 @@
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
-import { executeProbe } from '@flagdrill/core';
+import { executeAllProbes } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
+import { evaluateAllProbes, waitForRecovery } from './helpers.js';
 
 const execAsync = promisify(exec);
 
@@ -38,8 +39,7 @@ export class OutageStartupDrill implements Drill {
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
     const evidence: DrillEvidence[] = [];
-    const probe = ctx.probes[0];
-    if (!probe) {
+    if (ctx.probes.length === 0) {
       throw new Error('No probe configured for outage-startup drill');
     }
 
@@ -48,16 +48,18 @@ export class OutageStartupDrill implements Drill {
     const bootPollIntervalMs = 500;
     let booted = false;
 
-    // 1. Wait for app HTTP server to accept connections (status !== 0)
+    // 1. Wait for app HTTP server to accept connections (all probes status !== 0)
     while (performance.now() - start < bootTimeoutMs) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 8000);
+      const multi = await executeAllProbes(ctx.targetBaseUrl, ctx.probes, 8000);
+      const anyResponded = multi.results.every(({ result }) => result.status !== 0);
+      const first = multi.results[0];
       evidence.push({
         timestamp: new Date().toISOString(),
-        event: res.status !== 0 ? 'app_responded_after_restart' : 'waiting_for_boot',
-        data: { status: res.status, latencyMs: res.latencyMs, error: res.error },
+        event: anyResponded ? 'app_responded_after_restart' : 'waiting_for_boot',
+        data: { status: first?.result.status, latencyMs: multi.maxLatencyMs, error: first?.result.error },
       });
 
-      if (res.status !== 0) {
+      if (anyResponded) {
         booted = true;
         break;
       }
@@ -80,32 +82,37 @@ export class OutageStartupDrill implements Drill {
     }
 
     // 2. Send verification probes while Flagsmith remains unreachable
-    const verifyCount = 5;
+    const rounds = 5;
+    let probeCount = 0;
     let errorCount = 0;
 
-    for (let i = 0; i < verifyCount; i++) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 8000);
-      const validFallback = probe.safeFallback
-        ? res.matches.safeFallback
-        : res.matches.featureOff || res.ok;
+    for (let i = 0; i < rounds; i++) {
+      const tick = await evaluateAllProbes(ctx, 8000, (probe, res) => {
+        const validFallback = probe.safeFallback
+          ? res.matches.safeFallback
+          : res.matches.featureOff || res.ok;
+        return res.status === probe.expectedStatus && validFallback;
+      });
+      probeCount += tick.probeCount;
+      errorCount += tick.errorCount;
 
-      const ok = res.status === probe.expectedStatus && validFallback;
-      if (!ok) errorCount++;
-
+      const first = tick.results[0];
       evidence.push({
         timestamp: new Date().toISOString(),
-        event: ok ? `startup_probe_${i + 1}_ok` : `startup_probe_${i + 1}_failed`,
+        event: tick.errorCount === 0 ? `startup_probe_${i + 1}_ok` : `startup_probe_${i + 1}_failed`,
         data: {
           probeIndex: i + 1,
-          status: res.status,
-          latencyMs: res.latencyMs,
-          matched: res.matchedExpectation,
-          body: res.body,
-          error: res.error,
+          probesChecked: tick.probeCount,
+          errorsInTick: tick.errorCount,
+          status: first?.result.status,
+          latencyMs: first?.result.latencyMs,
+          matched: first?.result.matchedExpectation,
+          body: first?.result.body,
+          error: first?.result.error,
         },
       });
 
-      if (i < verifyCount - 1) {
+      if (i < rounds - 1) {
         await new Promise((r) => setTimeout(r, 300));
       }
     }
@@ -118,7 +125,7 @@ export class OutageStartupDrill implements Drill {
       status: passed ? 'PASS' : 'FAIL',
       measurements: {
         durationMs,
-        probeCount: verifyCount,
+        probeCount,
         errorCount,
       },
       evidence,
@@ -130,17 +137,6 @@ export class OutageStartupDrill implements Drill {
 
   async restore(ctx: DrillContext): Promise<void> {
     await this.toxi(ctx).enableProxy(ctx.proxyName);
-
-    // Wait briefly for app to settle and refresh flags once Flagsmith is back
-    const probe = ctx.probes[0];
-    if (!probe) return;
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 3000);
-      if (res.matches.featureOn || (!probe.featureOn && res.ok)) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
+    await waitForRecovery(ctx, 8000);
   }
 }

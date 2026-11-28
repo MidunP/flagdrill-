@@ -38,6 +38,28 @@ describe('parseFlagdrillConfig', () => {
     expect(parsed.flagsmith.projectId).toBe(1);
     expect(parsed.allowDestructive).toBe(false);
     expect(parsed.probes[0]?.expectedStatus).toBe(200);
+    expect(parsed.thresholds.observeWindowSeconds).toBe(7);
+  });
+
+  it('supports custom probe headers and observeWindowSeconds', () => {
+    const raw = {
+      target: { baseUrl: 'http://localhost:3001' },
+      flagsmith: { projectId: 1, environmentKey: 'key', featureKey: 'flag' },
+      toxiproxy: {},
+      probes: [
+        {
+          method: 'POST',
+          path: '/api/check',
+          headers: { Authorization: 'Bearer token', 'x-tenant': 'acme' },
+          body: { cartSize: 2 },
+        },
+      ],
+      thresholds: { observeWindowSeconds: 12 },
+    };
+
+    const parsed = parseFlagdrillConfig(raw);
+    expect(parsed.probes[0]?.headers).toEqual({ Authorization: 'Bearer token', 'x-tenant': 'acme' });
+    expect(parsed.thresholds.observeWindowSeconds).toBe(12);
   });
 
   it('rejects invalid baseUrl', () => {

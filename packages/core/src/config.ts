@@ -12,6 +12,8 @@ const ProbeSchema = z.object({
   method: HttpMethod.default('GET'),
   /** e.g. "/api/checkout/status" */
   path: z.string().startsWith('/'),
+  /** Optional custom HTTP headers (e.g. Authorization, x-user-id). */
+  headers: z.record(z.string()).optional(),
   /** Optional request body (for POST/PUT/PATCH probes). */
   body: z.unknown().optional(),
   expectedStatus: z.number().int().min(100).max(599).default(200),
@@ -78,6 +80,8 @@ export const FlagdrillConfigSchema = z.object({
     maxP95LatencyMs: z.number().positive().default(2000),
     /** kill-switch drill: PASS only if the app reflects the flag change within this window. */
     maxTimeToKillSeconds: z.number().positive().default(30),
+    /** bad-config / flag-missing: observation window in seconds per check. */
+    observeWindowSeconds: z.number().positive().default(7),
   }),
 
   /**

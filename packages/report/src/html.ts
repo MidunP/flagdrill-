@@ -12,6 +12,14 @@ const CODE_SNIPPETS: Record<string, string> = {
   enableLocalEvaluation: true, // evaluates in-memory in <1ms
   requestTimeoutSeconds: 1,
 });`,
+  'hung-connection': `const flagsmith = new Flagsmith({
+  environmentKey: process.env.FLAGSMITH_SERVER_KEY!,
+  enableLocalEvaluation: true,
+  requestTimeoutSeconds: 1,
+  retries: 1,
+  requestRetryDelayMilliseconds: 100,
+  defaultFlagHandler: () => new DefaultFlag(SAFE_DEFAULT_JSON, false),
+});`,
   'kill-switch': `const flagsmith = new Flagsmith({
   environmentKey: process.env.FLAGSMITH_SERVER_KEY!,
   enableLocalEvaluation: true,
@@ -129,9 +137,10 @@ function renderEvidence(r: DrillResult): string {
 
 function renderDrillCard(r: DrillResult): string {
   const snippet = r.status === 'FAIL' ? CODE_SNIPPETS[r.id] : undefined;
+  const openTimeline = r.status === 'FAIL' || r.status === 'ERROR' ? ' open' : '';
 
   return `
-    <article class="card card-${r.status.toLowerCase()}">
+    <article class="card card-${r.status.toLowerCase()}" data-status="${escapeHtml(r.status)}" data-id="${escapeHtml(r.id.toLowerCase())}">
       <header class="card-head">
         <div>
           <span class="badge ${statusClass(r.status)}">${escapeHtml(r.status)}</span>
@@ -143,7 +152,10 @@ function renderDrillCard(r: DrillResult): string {
       </header>
 
       <section class="remediation">
-        <div class="section-label">${r.status === 'FAIL' ? 'Code-level fix suggestion' : 'Summary'}</div>
+        <div class="remediation-head">
+          <div class="section-label">${r.status === 'FAIL' ? 'Code-level fix suggestion' : 'Summary'}</div>
+          ${snippet ? `<button type="button" class="copy-btn" data-copy>Copy fix</button>` : ''}
+        </div>
         <p class="remediation-text">${escapeHtml(r.remediationHint)}</p>
         ${
           snippet
@@ -152,10 +164,10 @@ function renderDrillCard(r: DrillResult): string {
         }
       </section>
 
-      <section class="evidence-section">
-        <div class="section-label">Evidence timeline (${r.evidence.length} events)</div>
+      <details class="evidence-section"${openTimeline}>
+        <summary class="section-label evidence-toggle">Evidence timeline (${r.evidence.length} events)</summary>
         ${renderEvidence(r)}
-      </section>
+      </details>
     </article>`;
 }
 
@@ -366,6 +378,64 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
     .evidence-section {
       margin-top: 18px;
     }
+    .evidence-toggle {
+      cursor: pointer;
+      user-select: none;
+      padding: 4px 0;
+    }
+    .remediation-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .copy-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: #38bdf8; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .filter-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: #1e3a5f;
+      color: #f8fafc;
+      border-color: #38bdf8;
+    }
+    .search-input {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      min-width: 220px;
+    }
     .timeline-wrap {
       max-height: 240px;
       overflow-y: auto;
@@ -442,10 +512,56 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       </div>
     </section>
 
+    <div class="toolbar">
+      <div class="filter-group" role="group" aria-label="Filter drills by status">
+        <button type="button" class="filter-btn active" data-filter="ALL">All (${results.length})</button>
+        <button type="button" class="filter-btn" data-filter="PASS">PASS (${scorecard.passed})</button>
+        <button type="button" class="filter-btn" data-filter="FAIL">FAIL (${scorecard.failed})</button>
+        <button type="button" class="filter-btn" data-filter="ERROR">ERROR (${scorecard.errored})</button>
+        <button type="button" class="filter-btn" data-filter="SKIPPED">SKIPPED (${scorecard.skipped})</button>
+      </div>
+      <input type="search" class="search-input" id="drill-search" placeholder="Filter drills by name..." />
+    </div>
+
     <section class="cards">
       ${results.map(renderDrillCard).join('\n')}
     </section>
   </main>
+  <script>
+    (() => {
+      let activeStatus = 'ALL';
+      const cards = Array.from(document.querySelectorAll('.card'));
+      const search = document.getElementById('drill-search');
+      const applyFilter = () => {
+        const q = (search && search.value ? search.value : '').trim().toLowerCase();
+        for (const card of cards) {
+          const status = card.getAttribute('data-status') || '';
+          const id = card.getAttribute('data-id') || '';
+          const show = (activeStatus === 'ALL' || status === activeStatus) && (!q || id.includes(q));
+          card.style.display = show ? '' : 'none';
+        }
+      };
+      document.querySelectorAll('.filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeStatus = btn.getAttribute('data-filter') || 'ALL';
+          applyFilter();
+        });
+      });
+      if (search) search.addEventListener('input', applyFilter);
+      document.querySelectorAll('[data-copy]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pre = btn.closest('.remediation')?.querySelector('.code-fix code');
+          if (!pre || !navigator.clipboard) return;
+          await navigator.clipboard.writeText(pre.textContent || '');
+          const orig = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = orig; }, 1500);
+        });
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

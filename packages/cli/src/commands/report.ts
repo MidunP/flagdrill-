@@ -3,12 +3,14 @@ import { join, resolve } from 'node:path';
 import {
   renderHtmlReport,
   renderJsonReport,
+  renderMarkdownSummary,
   type FlagdrillRunReport,
 } from '@flagdrill/report';
 
 export async function reportCommand(options: {
   output: string;
   input?: string;
+  markdown?: boolean;
 }): Promise<void> {
   const inputPath = resolve(options.input ?? '.flagdrill/last-run.json');
   if (!existsSync(inputPath)) {
@@ -36,6 +38,12 @@ export async function reportCommand(options: {
 
   console.log(`✓ Written: ${htmlPath}`);
   console.log(`✓ Written: ${jsonPath}`);
+
+  if (options.markdown) {
+    const mdPath = join(outDir, 'report.md');
+    writeFileSync(mdPath, renderMarkdownSummary(runReport), 'utf8');
+    console.log(`✓ Written: ${mdPath}`);
+  }
   console.log(
     `  Score: ${runReport.scorecard.scorePercent}% (${runReport.scorecard.passed}/${runReport.scorecard.passed + runReport.scorecard.failed + runReport.scorecard.errored} passed, ${runReport.scorecard.skipped} skipped)`,
   );

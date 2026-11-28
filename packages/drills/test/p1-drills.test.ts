@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { FlagMissingDrill } from '../src/flag-missing.js';
+import { HungConnectionDrill } from '../src/hung-connection.js';
 import { OutageStartupDrill } from '../src/outage-startup.js';
 import type { DrillContext } from '@flagdrill/core';
 
@@ -70,5 +71,28 @@ describe('P1 drill safety guards', () => {
     const drill = new FlagMissingDrill();
     const reason = await drill.shouldSkip({ ...baseCtx, allowDestructive: true });
     expect(reason).toBeNull();
+  });
+
+  it('hung-connection injects timeout=0 toxic and cleans up on restore', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      text: async () => '{}',
+    } as unknown as Response);
+    globalThis.fetch = fetchMock;
+
+    const drill = new HungConnectionDrill();
+    await drill.inject(baseCtx);
+    await drill.restore(baseCtx);
+
+    const calls = fetchMock.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      method: (init as RequestInit)?.method,
+      body: (init as RequestInit)?.body ? String((init as RequestInit).body) : '',
+    }));
+
+    expect(calls.some((c) => c.url.endsWith('/proxies/flagsmith/toxics') && c.method === 'POST' && c.body.includes('"type":"timeout"'))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith('/proxies/flagsmith/toxics/flagdrill_timeout') && c.method === 'DELETE')).toBe(true);
   });
 });

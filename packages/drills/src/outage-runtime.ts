@@ -1,6 +1,6 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
-import { executeProbe } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
+import { evaluateAllProbes } from './helpers.js';
 
 export class OutageRuntimeDrill implements Drill {
   readonly id = 'outage-runtime';
@@ -25,47 +25,39 @@ export class OutageRuntimeDrill implements Drill {
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
     const evidence: DrillEvidence[] = [];
-    const probe = ctx.probes[0];
-    if (!probe) {
+    if (ctx.probes.length === 0) {
       throw new Error('No probe configured for outage-runtime drill');
     }
 
-    const probeCount = 10;
+    const rounds = 10;
     const probeIntervalMs = 400;
+    let probeCount = 0;
     let errorCount = 0;
-    let safeFallbackCount = 0;
-    let cachedLastKnownCount = 0;
     const start = performance.now();
 
-    for (let i = 0; i < probeCount; i++) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 3000);
-      
+    for (let i = 0; i < rounds; i++) {
+      const tick = await evaluateAllProbes(ctx, 3000, (_probe, res) => res.ok && res.status < 500);
+      probeCount += tick.probeCount;
+      errorCount += tick.errorCount;
+
+      const first = tick.results[0];
       const record = {
         probeIndex: i + 1,
-        status: res.status,
-        latencyMs: res.latencyMs,
-        matched: res.matchedExpectation,
-        error: res.error,
+        probesChecked: tick.probeCount,
+        errorsInTick: tick.errorCount,
+        status: first?.result.status,
+        latencyMs: first?.result.latencyMs,
+        matched: first?.result.matchedExpectation,
+        error: first?.result.error,
       };
 
-      if (!res.ok || res.status >= 500) {
-        errorCount++;
-        evidence.push({
-          timestamp: new Date().toISOString(),
-          event: `probe_${i + 1}_failed`,
-          data: record,
-        });
-      } else {
-        if (res.matchedExpectation === 'safeFallback') safeFallbackCount++;
-        if (res.matchedExpectation === 'featureOn') cachedLastKnownCount++;
-        evidence.push({
-          timestamp: new Date().toISOString(),
-          event: `probe_${i + 1}_success`,
-          data: record,
-        });
-      }
+      evidence.push({
+        timestamp: new Date().toISOString(),
+        event: tick.errorCount > 0 ? `probe_${i + 1}_failed` : `probe_${i + 1}_success`,
+        data: record,
+      });
 
-      if (i < probeCount - 1) {
+      if (i < rounds - 1) {
         await new Promise((r) => setTimeout(r, probeIntervalMs));
       }
     }

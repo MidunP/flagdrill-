@@ -112,13 +112,18 @@ jobs:
             fi
           done
 
+      - name: Preflight CLI check (list & doctor)
+        run: |
+          pnpm flagdrill list
+          pnpm flagdrill doctor -c flagdrill.hardened.yml
+
       - name: Run Compose integration tests
         run: pnpm test:integration
 
       - name: Run FlagDrill against checkout-hardened (must pass 100%)
         run: |
           pnpm flagdrill run -c flagdrill.hardened.yml
-          pnpm flagdrill report -o ./artifacts/hardened
+          pnpm flagdrill report -o ./artifacts/hardened --markdown
 
       - name: Run FlagDrill against checkout-naive (capture failure report)
         run: |
@@ -128,7 +133,13 @@ jobs:
           set -e
           echo "Naive drill exit code: $EXIT_CODE"
           test "$EXIT_CODE" -eq 1
-          pnpm flagdrill report -o ./artifacts/naive
+          pnpm flagdrill report -o ./artifacts/naive --markdown
+
+      - name: Publish Resilience Comparison to Job Summary
+        run: |
+          pnpm flagdrill compare ./artifacts/naive/report.json ./artifacts/hardened/report.json --markdown --base-label checkout-naive --candidate-label checkout-hardened >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          cat ./artifacts/hardened/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload FlagDrill HTML & JSON reports
         if: always()

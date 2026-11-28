@@ -127,6 +127,26 @@ export class ToxiproxyClient {
     return this.req<Toxic>('POST', `/proxies/${proxyName}/toxics`, body);
   }
 
+  /**
+   * POST /proxies/<name>/toxics
+   * Adds a timeout toxic that stops all data forwarding on the socket and
+   * optionally closes it after `timeoutMs` (0 = hang forever without closing).
+   */
+  async addTimeoutToxic(
+    proxyName: string,
+    timeoutMs = 0,
+    stream: ToxicStream = 'downstream',
+  ): Promise<Toxic> {
+    const body: ToxicCreateBody = {
+      name: 'flagdrill_timeout',
+      type: 'timeout',
+      stream,
+      toxicity: 1.0,
+      attributes: { timeout: timeoutMs },
+    };
+    return this.req<Toxic>('POST', `/proxies/${proxyName}/toxics`, body);
+  }
+
   /** DELETE /proxies/<name>/toxics/<toxicName> */
   async removeToxic(proxyName: string, toxicName: string): Promise<void> {
     await this.req<void>('DELETE', `/proxies/${proxyName}/toxics/${toxicName}`);

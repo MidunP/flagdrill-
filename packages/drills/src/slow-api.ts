@@ -1,6 +1,7 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
-import { executeProbe, calculatePercentile } from '@flagdrill/core';
+import { calculatePercentile } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
+import { evaluateAllProbes } from './helpers.js';
 
 export class SlowApiDrill implements Drill {
   readonly id = 'slow-api';
@@ -28,45 +29,39 @@ export class SlowApiDrill implements Drill {
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
     const evidence: DrillEvidence[] = [];
-    const probe = ctx.probes[0];
-    if (!probe) {
+    if (ctx.probes.length === 0) {
       throw new Error('No probe configured for slow-api drill');
     }
 
-    const probeCount = 5;
+    const rounds = 5;
     const probeTimeoutMs = 8000;
     const latencies: number[] = [];
+    let probeCount = 0;
     let errorCount = 0;
     const start = performance.now();
 
-    for (let i = 0; i < probeCount; i++) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, probeTimeoutMs);
-      latencies.push(res.latencyMs);
+    for (let i = 0; i < rounds; i++) {
+      const tick = await evaluateAllProbes(ctx, probeTimeoutMs, (_probe, res) => res.ok && res.status < 500);
+      probeCount += tick.probeCount;
+      errorCount += tick.errorCount;
+      latencies.push(...tick.latencies);
 
-      const record = {
-        probeIndex: i + 1,
-        status: res.status,
-        latencyMs: res.latencyMs,
-        matched: res.matchedExpectation,
-        error: res.error,
-      };
+      const first = tick.results[0];
+      evidence.push({
+        timestamp: new Date().toISOString(),
+        event: tick.errorCount > 0 ? `probe_${i + 1}_failed` : `probe_${i + 1}_success`,
+        data: {
+          probeIndex: i + 1,
+          probesChecked: tick.probeCount,
+          errorsInTick: tick.errorCount,
+          status: first?.result.status,
+          latencyMs: first?.result.latencyMs,
+          matched: first?.result.matchedExpectation,
+          error: first?.result.error,
+        },
+      });
 
-      if (!res.ok || res.status >= 500) {
-        errorCount++;
-        evidence.push({
-          timestamp: new Date().toISOString(),
-          event: `probe_${i + 1}_failed`,
-          data: record,
-        });
-      } else {
-        evidence.push({
-          timestamp: new Date().toISOString(),
-          event: `probe_${i + 1}_success`,
-          data: record,
-        });
-      }
-
-      if (i < probeCount - 1) {
+      if (i < rounds - 1) {
         await new Promise((r) => setTimeout(r, 200));
       }
     }

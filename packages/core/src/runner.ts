@@ -1,21 +1,21 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from './types.js';
-import { executeProbe } from './probe.js';
+import { executeAllProbes } from './probe.js';
 
 export interface RunDrillOptions {
   onProgress?: (event: { drillId: string; phase: 'setup' | 'inject' | 'observe' | 'restore'; message: string }) => void;
 }
 
 /**
- * Verifies that the app is currently healthy before running a drill.
+ * Verifies that the app is currently healthy across all configured probes before/after a drill.
  * Returns null if healthy, or an error string if baseline fails.
  */
 async function checkBaseline(ctx: DrillContext): Promise<string | null> {
-  const probe = ctx.probes[0];
-  if (!probe) return 'No probe defined in configuration';
+  if (ctx.probes.length === 0) return 'No probe defined in configuration';
 
-  const res = await executeProbe(ctx.targetBaseUrl, probe, 5000);
-  if (!res.ok) {
-    return `Baseline probe failed: status ${res.status}, error: ${res.error ?? 'mismatched response'}`;
+  const multi = await executeAllProbes(ctx.targetBaseUrl, ctx.probes, 5000);
+  const failed = multi.results.find((entry) => !entry.result.ok);
+  if (failed) {
+    return `Baseline probe ${failed.probe.method} ${failed.probe.path} failed: status ${failed.result.status}, error: ${failed.result.error ?? 'mismatched response'}`;
   }
   return null;
 }

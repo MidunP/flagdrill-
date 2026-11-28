@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { renderHtmlReport, renderJsonReport, type FlagdrillRunReport } from '../src/index.js';
+import {
+  renderComparisonMarkdown,
+  renderHtmlReport,
+  renderJsonReport,
+  renderMarkdownSummary,
+  type FlagdrillRunReport,
+} from '../src/index.js';
 
 const sampleReport: FlagdrillRunReport = {
   generatedAt: '2026-11-27T16:00:00.000Z',
@@ -76,5 +82,31 @@ describe('@flagdrill/report', () => {
     expect(parsed.targetBaseUrl).toBe('http://localhost:4001');
     expect(parsed.scorecard.scorePercent).toBe(50);
     expect(parsed.results).toHaveLength(3);
+  });
+
+  it('renders Markdown summary and side-by-side comparison tables', () => {
+    const md = renderMarkdownSummary(sampleReport);
+    expect(md).toContain('## FlagDrill Resilience Scorecard');
+    expect(md).toContain('**50%** (1/2 executed passed, 1 skipped)');
+    expect(md).toContain('`outage-runtime`');
+
+    const hardenedReport: FlagdrillRunReport = {
+      ...sampleReport,
+      targetBaseUrl: 'http://localhost:4002',
+      scorecard: { total: 3, passed: 2, failed: 0, errored: 0, skipped: 1, scorePercent: 100 },
+      results: [
+        { ...sampleReport.results[0]!, status: 'PASS', measurements: { durationMs: 3000, probeCount: 10, errorCount: 0 } },
+        sampleReport.results[1]!,
+        sampleReport.results[2]!,
+      ],
+    };
+
+    const cmp = renderComparisonMarkdown(sampleReport, hardenedReport, {
+      baseline: 'checkout-naive',
+      candidate: 'checkout-hardened',
+    });
+    expect(cmp).toContain('checkout-naive vs checkout-hardened');
+    expect(cmp).toContain('+50%');
+    expect(cmp).toContain('FAIL -> PASS');
   });
 });

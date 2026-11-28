@@ -66,6 +66,7 @@ export interface DrillContext {
   thresholds: {
     maxP95LatencyMs: number;
     maxTimeToKillSeconds: number;
+    observeWindowSeconds?: number;
   };
   /** Shell command to restart the app (for outage-startup). */
   restartCommand?: string | undefined;

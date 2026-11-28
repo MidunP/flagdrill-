@@ -1,6 +1,6 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
-import { executeProbe } from '@flagdrill/core';
 import { FlagsmithAdminClient } from '@flagdrill/flagsmith-admin';
+import { observeFallbackWindow, waitForRecovery } from './helpers.js';
 
 interface FeatureStateSnapshot {
   enabled: boolean;
@@ -47,62 +47,12 @@ export class BadConfigDrill implements Drill {
     });
   }
 
-  private async observeVariant(
-    ctx: DrillContext,
-    label: string,
-    evidence: DrillEvidence[],
-  ): Promise<{ probeCount: number; errorCount: number; passedVariant: boolean }> {
-    const probe = ctx.probes[0];
-    if (!probe) {
-      throw new Error('No probe configured for bad-config drill');
-    }
-
-    // Poll long enough (7s) for local-evaluation apps (5s default demo refresh)
-    // to fetch the corrupted config and actually execute their parser against it.
-    const windowMs = 7000;
-    const intervalMs = 500;
-    const start = performance.now();
-    let probeCount = 0;
-    let errorCount = 0;
-    let lastMatchesFallback = false;
-
-    while (performance.now() - start < windowMs) {
-      probeCount++;
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 4000);
-      const isServerErr = res.status === 0 || res.status >= 500 || res.status !== probe.expectedStatus;
-      if (isServerErr) {
-        errorCount++;
-      }
-
-      lastMatchesFallback = probe.safeFallback ? res.matches.safeFallback : !isServerErr;
-
-      evidence.push({
-        timestamp: new Date().toISOString(),
-        event: isServerErr ? `${label}_probe_${probeCount}_error` : `${label}_probe_${probeCount}`,
-        data: {
-          phase: label,
-          status: res.status,
-          latencyMs: res.latencyMs,
-          matched: res.matchedExpectation,
-          matchesSafeFallback: res.matches.safeFallback,
-          body: res.body,
-          error: res.error,
-        },
-      });
-
-      await new Promise((r) => setTimeout(r, intervalMs));
-    }
-
-    const passedVariant = errorCount === 0 && lastMatchesFallback;
-    return { probeCount, errorCount, passedVariant };
-  }
-
   async observe(ctx: DrillContext): Promise<DrillResult> {
     const evidence: DrillEvidence[] = [];
     const start = performance.now();
 
     // Observe sub-phase 1: malformed JSON
-    const phase1 = await this.observeVariant(ctx, 'malformed_json', evidence);
+    const phase1 = await observeFallbackWindow(ctx, 'malformed_json', evidence);
 
     // Sub-phase 2: valid JSON, wrong type (string instead of config object)
     evidence.push({
@@ -115,7 +65,7 @@ export class BadConfigDrill implements Drill {
       feature_state_value: '"wrong-type-not-an-object"',
     });
 
-    const phase2 = await this.observeVariant(ctx, 'wrong_type', evidence);
+    const phase2 = await observeFallbackWindow(ctx, 'wrong_type', evidence);
 
     const durationMs = Math.round(performance.now() - start);
     const totalProbes = phase1.probeCount + phase2.probeCount;
@@ -144,16 +94,6 @@ export class BadConfigDrill implements Drill {
       feature_state_value: this.snapshot.value,
     });
 
-    // Wait briefly for local evaluation caches to refresh back to original valid config
-    const probe = ctx.probes[0];
-    if (!probe) return;
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 3000);
-      if (res.matches.featureOn || (!probe.featureOn && res.ok)) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
+    await waitForRecovery(ctx, 8000);
   }
 }

@@ -53,6 +53,13 @@ export function matchesPattern(
   return deepSubsetMatch(target, pattern);
 }
 
+export interface MultiProbeResult {
+  allOk: boolean;
+  anyServerError: boolean;
+  maxLatencyMs: number;
+  results: Array<{ probe: Probe; result: ProbeResult }>;
+}
+
 /**
  * Executes a single HTTP probe against the target app.
  */
@@ -71,9 +78,10 @@ export async function executeProbe(
       method: probe.method,
       headers: {
         Accept: 'application/json',
-        ...(probe.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(probe.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(probe.headers ?? {}),
       },
-      ...(probe.body ? { body: JSON.stringify(probe.body) } : {}),
+      ...(probe.body !== undefined ? { body: JSON.stringify(probe.body) } : {}),
       signal: controller.signal,
     } as RequestInit);
 
@@ -133,4 +141,32 @@ export async function executeProbe(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Executes all configured probes sequentially and summarizes aggregate health.
+ */
+export async function executeAllProbes(
+  baseUrl: string,
+  probes: Probe[],
+  timeoutMs = 10000,
+): Promise<MultiProbeResult> {
+  const results: Array<{ probe: Probe; result: ProbeResult }> = [];
+  let allOk = true;
+  let anyServerError = false;
+  let maxLatencyMs = 0;
+
+  for (const probe of probes) {
+    const result = await executeProbe(baseUrl, probe, timeoutMs);
+    results.push({ probe, result });
+    if (!result.ok) allOk = false;
+    if (result.status === 0 || result.status >= 500 || result.status !== probe.expectedStatus) {
+      anyServerError = true;
+    }
+    if (result.latencyMs > maxLatencyMs) {
+      maxLatencyMs = result.latencyMs;
+    }
+  }
+
+  return { allOk, anyServerError, maxLatencyMs, results };
 }

@@ -1,85 +1,39 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import yaml from 'js-yaml';
 import {
-  parseFlagdrillConfig,
   runDrill,
   computeScorecard,
   determineExitCode,
   type DrillContext,
   type DrillResult,
+  type FlagdrillConfig,
 } from '@flagdrill/core';
 import { allDrills, getDrillById } from '@flagdrill/drills';
-import { FlagsmithAdminClient, loginToFlagsmith } from '@flagdrill/flagsmith-admin';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
 import type { FlagdrillRunReport } from '@flagdrill/report';
+import { connectFlagsmithTarget, loadValidatedConfig } from '../utils/config-loader.js';
 
 export async function runCommand(options: {
   drill?: string;
   json: boolean;
   config: string;
 }): Promise<void> {
-  const configPath = resolve(options.config);
-  if (!existsSync(configPath)) {
-    console.error(`Config file not found: ${configPath}`);
-    console.error(`Run 'flagdrill init' to create one.`);
+  let config: FlagdrillConfig;
+  try {
+    config = loadValidatedConfig(options.config);
+  } catch (err: unknown) {
+    console.error(`Configuration error:`, err instanceof Error ? err.message : err);
     process.exit(2);
   }
 
-  // ── 1. Load & Validate Config ──────────────────────────────────────────────
-  let rawYaml: unknown;
+  let adminToken: string;
+  let featureStateId: number;
   try {
-    const content = readFileSync(configPath, 'utf8');
-    rawYaml = yaml.load(content);
+    const conn = await connectFlagsmithTarget(config);
+    adminToken = conn.adminToken;
+    featureStateId = conn.featureStateId;
   } catch (err: unknown) {
-    console.error(`Failed to parse YAML in ${configPath}:`, err);
-    process.exit(2);
-  }
-
-  let config;
-  try {
-    config = parseFlagdrillConfig(rawYaml);
-  } catch (err: unknown) {
-    console.error(`Config validation error in ${configPath}:`, err);
-    process.exit(2);
-  }
-
-  // ── 2. Authenticate Direct to Flagsmith (Bypasses Toxiproxy) ───────────────
-  const adminEmail = process.env.FLAGSMITH_ADMIN_EMAIL || 'admin@flagdrill.local';
-  const adminPassword = process.env.FLAGSMITH_ADMIN_PASSWORD || 'flagdrill-dev';
-  let adminToken = '';
-  try {
-    adminToken = await loginToFlagsmith(config.flagsmith.apiUrl, adminEmail, adminPassword);
-  } catch (err: unknown) {
-    console.error(`Failed to connect to Flagsmith Admin API at ${config.flagsmith.apiUrl}:`, err);
-    process.exit(2);
-  }
-
-  const adminClient = new FlagsmithAdminClient({
-    baseUrl: config.flagsmith.apiUrl,
-    token: adminToken,
-  });
-
-  // ── 3. Resolve Feature State ID ────────────────────────────────────────────
-  let featureStateId = 0;
-  try {
-    const states = await adminClient.getFeatureStates(config.flagsmith.environmentKey);
-    const features = await adminClient.getFeatures(config.flagsmith.projectId);
-    const feat = features.find((f) => f.name === config.flagsmith.featureKey);
-    if (!feat) {
-      console.error(`Feature '${config.flagsmith.featureKey}' not found in project ${config.flagsmith.projectId}`);
-      process.exit(2);
-    }
-    const state = states.find((s) =>
-      typeof s.feature === 'number' ? s.feature === feat.id : s.feature.id === feat.id,
-    );
-    if (!state) {
-      console.error(`Feature state for '${config.flagsmith.featureKey}' not found in environment`);
-      process.exit(2);
-    }
-    featureStateId = state.id;
-  } catch (err: unknown) {
-    console.error('Failed to lookup feature state from Flagsmith:', err);
+    console.error('Failed to connect or resolve Flagsmith target:', err instanceof Error ? err.message : err);
     process.exit(2);
   }
 
@@ -118,13 +72,19 @@ export async function runCommand(options: {
   // ── 6. Select Drills ───────────────────────────────────────────────────────
   let drillsToRun = allDrills;
   if (options.drill) {
-    const single = getDrillById(options.drill);
-    if (!single) {
-      console.error(`Unknown drill: ${options.drill}`);
-      console.error(`Available drills: ${allDrills.map((d) => d.id).join(', ')}`);
-      process.exit(2);
-    }
-    drillsToRun = [single];
+    const requestedIds = options.drill
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    drillsToRun = requestedIds.map((id) => {
+      const single = getDrillById(id);
+      if (!single) {
+        console.error(`Unknown drill: ${id}`);
+        console.error(`Available drills: ${allDrills.map((d) => d.id).join(', ')}`);
+        process.exit(2);
+      }
+      return single;
+    });
   }
 
   if (!options.json) {

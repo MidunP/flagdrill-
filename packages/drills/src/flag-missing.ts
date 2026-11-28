@@ -1,6 +1,6 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
-import { executeProbe } from '@flagdrill/core';
 import { FlagsmithAdminClient, type Feature } from '@flagdrill/flagsmith-admin';
+import { observeFallbackWindow, waitForRecovery } from './helpers.js';
 
 interface EnvStateBackup {
   envApiKey: string;
@@ -79,58 +79,18 @@ export class FlagMissingDrill implements Drill {
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
     const evidence: DrillEvidence[] = [];
-    const probe = ctx.probes[0];
-    if (!probe) {
-      throw new Error('No probe configured for flag-missing drill');
-    }
-
-    // Poll for 7s so local-eval apps refresh their document and see the deleted flag
-    const windowMs = 7000;
-    const intervalMs = 500;
     const start = performance.now();
-    let probeCount = 0;
-    let errorCount = 0;
-    let lastMatchedFallback = false;
-
-    while (performance.now() - start < windowMs) {
-      probeCount++;
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 4000);
-      const isServerErr = res.status === 0 || res.status >= 500 || res.status !== probe.expectedStatus;
-      if (isServerErr) {
-        errorCount++;
-      }
-
-      lastMatchedFallback = probe.safeFallback
-        ? res.matches.safeFallback
-        : res.matches.featureOff || !isServerErr;
-
-      evidence.push({
-        timestamp: new Date().toISOString(),
-        event: isServerErr ? `probe_${probeCount}_error` : `probe_${probeCount}_ok`,
-        data: {
-          probeIndex: probeCount,
-          status: res.status,
-          latencyMs: res.latencyMs,
-          matched: res.matchedExpectation,
-          matchesSafeFallback: res.matches.safeFallback,
-          body: res.body,
-          error: res.error,
-        },
-      });
-
-      await new Promise((r) => setTimeout(r, intervalMs));
-    }
-
+    const res = await observeFallbackWindow(ctx, 'flag_missing', evidence);
     const durationMs = Math.round(performance.now() - start);
-    const passed = errorCount === 0 && lastMatchedFallback;
+    const passed = res.passedVariant;
 
     return {
       id: this.id,
       status: passed ? 'PASS' : 'FAIL',
       measurements: {
         durationMs,
-        probeCount,
-        errorCount: passed ? 0 : Math.max(1, errorCount),
+        probeCount: res.probeCount,
+        errorCount: passed ? 0 : Math.max(1, res.errorCount),
       },
       evidence,
       remediationHint: passed
@@ -168,16 +128,6 @@ export class FlagMissingDrill implements Drill {
       }
     }
 
-    // Wait briefly for local evaluation caches to pick up the recreated feature
-    const probe = ctx.probes[0];
-    if (!probe) return;
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 3000);
-      if (res.matches.featureOn || (!probe.featureOn && res.ok)) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
+    await waitForRecovery(ctx, 8000);
   }
 }

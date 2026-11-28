@@ -1,5 +1,5 @@
 import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
-import { executeProbe } from '@flagdrill/core';
+import { executeAllProbes } from '@flagdrill/core';
 import { FlagsmithAdminClient } from '@flagdrill/flagsmith-admin';
 
 export class KillSwitchDrill implements Drill {
@@ -32,8 +32,7 @@ export class KillSwitchDrill implements Drill {
 
   async observe(ctx: DrillContext): Promise<DrillResult> {
     const evidence: DrillEvidence[] = [];
-    const probe = ctx.probes[0];
-    if (!probe) {
+    if (ctx.probes.length === 0) {
       throw new Error('No probe configured for kill-switch drill');
     }
 
@@ -48,24 +47,27 @@ export class KillSwitchDrill implements Drill {
 
     for (let i = 0; i < maxPolls; i++) {
       pollCount++;
-      const res = await executeProbe(ctx.targetBaseUrl, probe, 2000);
+      const multi = await executeAllProbes(ctx.targetBaseUrl, ctx.probes, 2000);
       const elapsedSec = Math.round(((performance.now() - start) / 1000) * 10) / 10;
-
-      const record = {
-        pollIndex: i + 1,
-        elapsedSec,
-        status: res.status,
-        matched: res.matchedExpectation,
-      };
+      const allOff = multi.results.every(
+        ({ probe, result }) => result.matches.featureOff || (!probe.featureOff && result.ok),
+      );
+      const first = multi.results[0];
 
       evidence.push({
         timestamp: new Date().toISOString(),
         event: `poll_${i + 1}`,
-        data: record,
+        data: {
+          pollIndex: i + 1,
+          elapsedSec,
+          probesChecked: multi.results.length,
+          status: first?.result.status,
+          matched: first?.result.matchedExpectation,
+          allFeatureOff: allOff,
+        },
       });
 
-      // Target app switched to featureOff!
-      if (res.matchedExpectation === 'featureOff') {
+      if (allOff) {
         featureToggled = true;
         timeToKillSeconds = elapsedSec;
         break;
