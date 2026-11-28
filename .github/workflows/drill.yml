@@ -27,6 +27,9 @@ jobs:
       - name: Typecheck all packages
         run: pnpm typecheck
 
+      - name: Build all packages
+        run: pnpm build
+
       - name: Run unit tests
         run: pnpm test
 

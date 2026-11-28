@@ -25,14 +25,15 @@
 
 - **Visual:** Terminal runs:
   ```bash
+  pnpm flagdrill doctor
   pnpm flagdrill run
-  pnpm flagdrill report
+  pnpm flagdrill report --markdown
   ```
-- **Visual:** Show live table failing (`20%` score: `outage-runtime` FAIL 10/10, `slow-api` FAIL p95 > 5000ms, `outage-startup` FAIL 5/5, `bad-config` FAIL 500/leaked wrong type). Open `report.html` in browser and scroll past the red cards and evidence timeline.
+- **Visual:** Show live table failing (`outage-runtime` FAIL, `slow-api` FAIL p95 > 5000ms, `hung-connection` FAIL, `outage-startup` FAIL, `bad-config` FAIL 500/leaked wrong type). Open `report.html` in browser, filter by `FAIL`, and inspect the auto-expanded evidence timeline and copyable code fix.
 - **Narration:**
   > "We point FlagDrill at our naive Express checkout app. Behind the scenes, the app talks to self-hosted Flagsmith *through* Toxiproxy, while FlagDrill controls Toxiproxy and Flagsmith's Admin API directly.  
-  > FlagDrill runs five fire drills: runtime outage, 5-second latency injection, kill-switch timing, startup outage, and corrupt remote config.  
-  > Result: **20% score**. When Flagsmith drops or slows down, checkout crashes with 500 errors or stalls over 5 seconds per request—and the HTML scorecard points straight to the exact code fixes."
+  > `flagdrill doctor` verifies our setup in one command, then FlagDrill runs six active fire drills: runtime outage, 5-second latency injection, hung blackholed TCP connections, kill-switch timing, startup outage, and corrupt remote config.  
+  > When Flagsmith drops, hangs, or returns bad JSON, checkout fails—and the interactive HTML scorecard points straight to the exact code fixes."
 
 ---
 
@@ -56,12 +57,13 @@
 - **Visual:** Terminal runs:
   ```bash
   pnpm flagdrill run -c flagdrill.hardened.yml
-  pnpm flagdrill report
+  pnpm flagdrill report -o ./artifacts/hardened --markdown
+  pnpm flagdrill compare ./artifacts/naive/report.json ./artifacts/hardened/report.json
   ```
-- **Visual:** Show terminal scorecard hitting **100% (5/5 passed)**, highlight `slow-api` p95 (~4 ms vs 5,200 ms) and `kill-switch` (~1.5 s time-to-kill), then refresh `report.html` in browser showing all green cards.
+- **Visual:** Show terminal scorecard hitting **100% (6/6 passed)**, highlight `slow-api` and `hung-connection` p95 (~4 ms vs timeout/5,000+ ms) and `kill-switch` (~1.5 s time-to-kill), then show `flagdrill compare` diff and refresh `report.html` in browser showing all green cards.
 - **Narration:**
   > "Now we run the exact same fire drills against the hardened app.  
-  > Runtime outage passes with zero errors. Under a 5-second Flagsmith latency toxic, probe p95 stays at 4 milliseconds. Startup outage boots into safe fallback, corrupt config falls back safely, and FlagDrill even measures our real kill-switch propagation time—about 1.5 seconds via Flagsmith's Admin API. Score jumps from 20% to **100%**."
+  > Runtime outage and blackholed sockets pass with zero errors. Under a 5-second Flagsmith latency toxic, probe p95 stays around 4 milliseconds. Startup outage boots into safe fallback, corrupt config falls back safely, and FlagDrill measures our real kill-switch propagation time—about 1.5 seconds via Flagsmith's Admin API. Score jumps to **100%**, and `flagdrill compare` proves the improvement in CI."
 
 ---
 

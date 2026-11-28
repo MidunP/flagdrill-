@@ -32,6 +32,9 @@ toxiproxy:
 probes:
   - method: GET
     path: "/api/checkout/status"
+    # Optional custom request headers (e.g. auth or tenant headers)
+    # headers:
+    #   Authorization: "Bearer \${API_TOKEN}"
     expectedStatus: 200
     # What the response body should contain when the flag is ON
     featureOn:
@@ -47,10 +50,12 @@ probes:
         theme: "default"
 
 thresholds:
-  # slow-api drill: p95 response time must stay below this
+  # slow-api & hung-connection drills: p95 response time must stay below this
   maxP95LatencyMs: 2000
   # kill-switch drill: app must reflect flag change within this window
   maxTimeToKillSeconds: 30
+  # bad-config / flag-missing drills: observation window per check
+  observeWindowSeconds: 7
 
 # Set to true only when targeting a dedicated drill project.
 # Enables the flag-missing drill, which deletes flags (affects all environments).
@@ -68,8 +73,8 @@ export async function initCommand(options: { force: boolean }): Promise<void> {
   writeFileSync(dest, SAMPLE_CONFIG, 'utf8');
   console.log(`✓ Written: flagdrill.config.yml`);
   console.log(`  Next steps:`);
-  console.log(`  1. docker compose up -d`);
-  console.log(`  2. flagdrill seed          # creates project, flags, prints keys`);
-  console.log(`  3. Edit flagdrill.config.yml with the printed values`);
-  console.log(`  4. flagdrill run           # run all drills`);
+  console.log(`  1. docker compose up -d postgres flagsmith flagsmith-init toxiproxy`);
+  console.log(`  2. pnpm flagdrill seed     # creates project, flags, keys in .env`);
+  console.log(`  3. pnpm flagdrill doctor   # verify Flagsmith, Toxiproxy & baseline probes`);
+  console.log(`  4. pnpm flagdrill run      # run all chaos drills`);
 }
