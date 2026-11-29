@@ -2,7 +2,7 @@
 
 > **Other tools help you manage flags. FlagDrill proves your app survives when they fail.**
 
-FlagDrill is a CLI chaos-testing harness for applications powered by self-hosted **Flagsmith**. It intentionally breaks flag delivery (total network outages, 5,000 ms API latency, startup outages, kill-switch toggles, corrupted remote config, and deleted flags), probes your running application over HTTP, and produces a pass/fail resilience scorecard plus a self-contained HTML report.
+FlagDrill is a CLI chaos-testing harness for applications powered by self-hosted **Flagsmith**. It intentionally breaks flag delivery (total network outages, 5,000 ms API latency, blackholed/hung TCP sockets, startup outages, kill-switch toggles, corrupted remote config, and deleted flags), probes your running application over HTTP, and produces a pass/fail resilience scorecard plus an interactive HTML report.
 
 ---
 
@@ -54,14 +54,14 @@ pnpm flagdrill seed
 # 4. Build and start both Express demo apps (naive on :4001, hardened on :4002)
 docker compose up -d --build checkout-naive checkout-hardened
 
-# 5. Run fire drills against the naive checkout app -> FAILS (20% score, exit code 1)
+# 5. Run fire drills against the naive checkout app -> FAILS (exit code 1)
 pnpm flagdrill run
 
 # 6. Run fire drills against the hardened checkout app -> PASSES (100% score, exit code 0)
 pnpm flagdrill run -c flagdrill.hardened.yml
 
-# 7. Generate self-contained HTML + JSON scorecard
-pnpm flagdrill report
+# 7. Generate self-contained HTML, JSON & Markdown scorecard
+pnpm flagdrill report --markdown
 ```
 
 Open `report.html` in your browser to inspect per-drill measurements, evidence timelines, and code-level fix suggestions.
