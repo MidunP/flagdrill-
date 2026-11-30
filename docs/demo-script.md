@@ -26,7 +26,7 @@
 - **Visual:** Terminal runs:
   ```bash
   pnpm flagdrill doctor
-  pnpm flagdrill run
+  pnpm flagdrill run -o .flagdrill/naive.json
   pnpm flagdrill report --markdown
   ```
 - **Visual:** Show live table failing (`outage-runtime` FAIL, `slow-api` FAIL p95 > 5000ms, `hung-connection` FAIL, `outage-startup` FAIL, `bad-config` FAIL 500/leaked wrong type). Open `report.html` in browser, filter by `FAIL`, and inspect the auto-expanded evidence timeline and copyable code fix.
@@ -56,9 +56,9 @@
 
 - **Visual:** Terminal runs:
   ```bash
-  pnpm flagdrill run -c flagdrill.hardened.yml
-  pnpm flagdrill report -o ./artifacts/hardened --markdown
-  pnpm flagdrill compare ./artifacts/naive/report.json ./artifacts/hardened/report.json
+  pnpm flagdrill run -c flagdrill.hardened.yml -o .flagdrill/hardened.json
+  pnpm flagdrill report --markdown
+  pnpm flagdrill compare .flagdrill/naive.json .flagdrill/hardened.json --markdown
   ```
 - **Visual:** Show terminal scorecard hitting **100% (6/6 passed)**, highlight `slow-api` and `hung-connection` p95 (~4 ms vs timeout/5,000+ ms) and `kill-switch` (~1.5 s time-to-kill), then show `flagdrill compare` diff and refresh `report.html` in browser showing all green cards.
 - **Narration:**

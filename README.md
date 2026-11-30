@@ -1,5 +1,10 @@
 # FlagDrill
 
+[![CI](https://github.com/MidunP/flagdrill-/actions/workflows/ci.yml/badge.svg)](https://github.com/MidunP/flagdrill-/actions/workflows/ci.yml)
+[![Flagsmith](https://img.shields.io/badge/Flagsmith-2.133.0-blue.svg)](https://flagsmith.com)
+[![Resilience Score](https://img.shields.io/badge/Resilience-100%25_Hardened-brightgreen.svg)](report.html)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > **Other tools help you manage flags. FlagDrill proves your app survives when they fail.**
 
 FlagDrill is a CLI chaos-testing harness for applications powered by self-hosted **Flagsmith**. It intentionally breaks flag delivery (total network outages, 5,000 ms API latency, blackholed/hung TCP sockets, startup outages, kill-switch toggles, corrupted remote config, and deleted flags), probes your running application over HTTP, and produces a pass/fail resilience scorecard plus an interactive HTML report.
