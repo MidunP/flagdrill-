@@ -42,6 +42,13 @@ services:
       # Keep feature versioning OFF so PATCH /featurestates/{id}/ works
       # without the draft→publish flow. Drills rely on direct updates.
       ENABLE_FEATURE_VERSIONING: "false"
+    volumes:
+      - ./flagsmith-assets/mcp.svg:/app/static/images/integrations/mcp.svg:ro
+      - ./flagsmith-assets/backstage.svg:/app/static/images/integrations/backstage.svg:ro
+      - ./flagsmith-assets/code-references.svg:/app/static/images/integrations/code-references.svg:ro
+      - ./flagsmith-assets/github.svg:/app/static/images/integrations/github.svg:ro
+      - ./flagsmith-assets/gitlab.svg:/app/static/images/integrations/gitlab.svg:ro
+      - ./flagsmith-assets/jira.svg:/app/static/images/integrations/jira.svg:ro
     depends_on:
       postgres:
         condition: service_healthy

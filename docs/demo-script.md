@@ -73,3 +73,6 @@
 - **Narration:**
   > "Flagsmith is doing real work on both sides: self-hosted SDK local evaluation keeps the app resilient, while FlagDrill's Admin API client automates seeding, kill-switches, config corruption, and cleanup.  
   > And nothing is hardcoded—drop `flagdrill.config.yml` in front of *any* app using Flagsmith, run `flagdrill run` locally or in GitHub Actions, and prove your app survives before production tests it for you."
+  
+
+
