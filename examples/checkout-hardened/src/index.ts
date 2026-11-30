@@ -99,111 +99,180 @@ app.get('/api/checkout/status', async (_req, res) => {
 
 // ─── Web UI: / ───────────────────────────────────────────────────────────────
 app.get('/', async (_req, res) => {
+  const start = performance.now();
   let isV2 = false;
+  let config: CheckoutConfig = SAFE_FALLBACK_CONFIG;
+  let usedFallback = false;
+
   try {
     const flags = await flagsmith.getEnvironmentFlags();
     const enabled = flags.isFeatureEnabled('checkout_v2');
     const parsed = parseCheckoutConfig(flags.getFeatureValue('checkout_v2'));
     isV2 = enabled && parsed.valid;
+    config = parsed.config;
+    usedFallback = !parsed.valid;
   } catch {
     isV2 = false;
+    config = SAFE_FALLBACK_CONFIG;
+    usedFallback = true;
   }
+
+  const evalMs = Math.round(performance.now() - start);
 
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Checkout | Resilient Integration</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Checkout | Resilient Flag Integration</title>
   <style>
     * { box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      background: #f6f6f4;
-      color: #18181b;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif;
+      background: #f5f5f7;
+      color: #1d1d1f;
       margin: 0;
       padding: 48px 20px;
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
     .wrap { max-width: 520px; margin: 0 auto; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 0 4px;
+    }
+    .brand { font-size: 13px; font-weight: 600; color: #1d1d1f; }
+    .mode-pill {
+      font-size: 11px;
+      font-weight: 600;
+      color: #248a3d;
+      background: rgba(36, 138, 61, 0.09);
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
     .card {
       background: #ffffff;
-      border: 1px solid #e4e4e7;
-      border-radius: 8px;
-      padding: 24px 28px;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 16px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.04);
+      padding: 26px 28px;
     }
     .head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 16px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid #e4e4e7;
+      align-items: baseline;
+      margin-bottom: 18px;
     }
-    .env-label {
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #15803d;
+    h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .port-tag {
+      font-family: "SF Mono", ui-monospace, Menlo, monospace;
+      font-size: 11.5px;
+      color: #6e6e73;
     }
-    h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
     .summary {
-      background: #f4f4f5;
-      border: 1px solid #e4e4e7;
-      border-radius: 6px;
-      padding: 12px 14px;
-      margin: 16px 0;
-      font-size: 14px;
+      background: #f9f9fb;
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      font-size: 13.5px;
     }
-    .row { display: flex; justify-content: space-between; margin: 4px 0; }
-    .total { border-top: 1px solid #d4d4d8; padding-top: 8px; margin-top: 8px; font-weight: 700; }
-    .status-line {
-      font-size: 13px;
+    .row { display: flex; justify-content: space-between; margin: 5px 0; color: #424245; }
+    .row strong { color: #1d1d1f; font-weight: 600; }
+    .total {
+      border-top: 1px solid rgba(0, 0, 0, 0.08);
+      padding-top: 10px;
+      margin-top: 10px;
       font-weight: 600;
-      padding: 8px 12px;
-      border-radius: 6px;
-      border: 1px solid #e4e4e7;
-      margin-bottom: 14px;
+      color: #1d1d1f;
     }
-    .status-ok { color: #15803d; border-color: #bbf7d0; background: #ffffff; }
-    .status-v1 { color: #3f3f46; border-color: #d4d4d8; background: #ffffff; }
-    .note { font-size: 13.5px; color: #52525b; margin: 0 0 16px; }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+    .status-ok { color: #248a3d; background: rgba(36, 138, 61, 0.09); }
+    .status-fallback { color: #b25000; background: rgba(178, 80, 0, 0.09); }
+    .note { font-size: 13.5px; color: #6e6e73; margin: 0 0 18px; }
+    .actions { display: flex; gap: 10px; }
     button {
-      width: 100%;
-      background: #18181b;
+      flex: 1;
+      background: #0071e3;
       color: #ffffff;
-      border: 1px solid #18181b;
-      padding: 10px 16px;
-      border-radius: 6px;
+      border: 0;
+      padding: 11px 16px;
+      border-radius: 10px;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
     }
-    button:hover { background: #27272a; }
+    button:hover { background: #0077ed; }
+    .btn-secondary {
+      background: #e8e8ed;
+      color: #1d1d1f;
+      flex: 0 0 auto;
+    }
+    .btn-secondary:hover { background: #dcdce2; }
+    .telemetry {
+      margin-top: 14px;
+      background: #ffffff;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      font-size: 12px;
+    }
+    .t-label { display: block; font-size: 10.5px; color: #6e6e73; margin-bottom: 2px; }
+    .t-val { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-weight: 600; color: #1d1d1f; }
   </style>
 </head>
 <body>
   <div class="wrap">
+    <div class="topbar">
+      <span class="brand">Storefront Checkout</span>
+      <span class="mode-pill">FlagDrill Hardened SDK</span>
+    </div>
     <div class="card">
       <div class="head">
-        <h1>Order Checkout</h1>
-        <span class="env-label">Hardened App :${port}</span>
+        <h1>Order Summary</h1>
+        <span class="port-tag">:${port}</span>
       </div>
       <div class="summary">
-        <div class="row"><span>Pro Plan (Annual)</span><span>$120.00</span></div>
-        <div class="row"><span>Tax</span><span>$0.00</span></div>
-        <div class="row total"><span>Total</span><span>$120.00</span></div>
+        <div class="row"><span>Team License (Annual)</span><strong>$120.00</strong></div>
+        <div class="row"><span>Validated Seat Limit (maxItems)</span><strong>${config.maxItems}</strong></div>
+        <div class="row total"><span>Total Due</span><strong>$120.00</strong></div>
       </div>
       ${
         isV2
-          ? `<div class="status-line status-ok">Checkout v2 (One-Click) Active</div>
-             <p class="note">Streamlined checkout evaluated in-memory via Flagsmith local evaluation.</p>
-             <button type="button">Complete One-Click Purchase</button>`
-          : `<div class="status-line status-v1">Legacy Checkout v1 Active (Safe Fallback)</div>
-             <p class="note">Standard multi-step checkout served safely during flag fallback.</p>
-             <button type="button">Proceed to Step 2</button>`
+          ? `<div class="status-pill status-ok"><span class="dot"></span>Checkout v2 Active</div>
+             <p class="note">One-click express checkout evaluated in-memory via Flagsmith local evaluation and Zod schema validation.</p>
+             <div class="actions">
+               <button type="button">Complete Express Order</button>
+               <button type="button" class="btn-secondary" onclick="location.reload()">Refresh</button>
+             </div>`
+          : `<div class="status-pill status-fallback"><span class="dot"></span>${usedFallback ? 'Safe Fallback Active (Checkout v1)' : 'Checkout v1 Active'}</div>
+             <p class="note">Graceful fallback served with zero downtime using DefaultFlag and validated fallback bounds.</p>
+             <div class="actions">
+               <button type="button">Continue to Billing</button>
+               <button type="button" class="btn-secondary" onclick="location.reload()">Refresh</button>
+             </div>`
       }
+    </div>
+    <div class="telemetry">
+      <div><span class="t-label">Evaluation Mode</span><span class="t-val">Local Memory</span></div>
+      <div><span class="t-label">Eval Latency</span><span class="t-val">${evalMs} ms</span></div>
+      <div><span class="t-label">Fallback Guard</span><span class="t-val">1s + Zod</span></div>
     </div>
   </div>
 </body>

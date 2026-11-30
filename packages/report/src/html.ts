@@ -67,15 +67,52 @@ function statusClass(status: DrillStatus): string {
 }
 
 function scoreColor(percent: number): string {
-  if (percent >= 80) return '#15803d';
-  if (percent >= 50) return '#b45309';
-  return '#b91c1c';
+  if (percent >= 80) return '#248a3d';
+  if (percent >= 50) return '#b25000';
+  return '#d70015';
+}
+
+function verdictText(scorePercent: number, errored: number): { title: string; detail: string } {
+  if (errored > 0) {
+    return {
+      title: 'Verification Incomplete',
+      detail: 'One or more preflight or restoration checks errored before resilience could be certified.',
+    };
+  }
+  if (scorePercent === 100) {
+    return {
+      title: 'Production Resilient',
+      detail: 'Target survived every executed fault mode and restored clean baseline behavior.',
+    };
+  }
+  if (scorePercent >= 50) {
+    return {
+      title: 'Degraded Under Fault',
+      detail: 'Some fault modes passed, but unresolved failure paths remain on the request path.',
+    };
+  }
+  return {
+    title: 'Fragile Integration',
+    detail: 'Target failed under Flagsmith outage, latency, or payload faults. Apply fixes below.',
+  };
 }
 
 function formatTime(iso: string): string {
   const idx = iso.indexOf('T');
   if (idx === -1) return iso;
   return iso.slice(idx + 1).replace('Z', '');
+}
+
+function maxObservedP95(results: DrillResult[]): string {
+  const p95Values = results
+    .map((r) => r.measurements.p95LatencyMs)
+    .filter((v): v is number => typeof v === 'number');
+  if (p95Values.length === 0) return 'N/A';
+  return `${Math.max(...p95Values)} ms`;
+}
+
+function totalErrors(results: DrillResult[]): number {
+  return results.reduce((sum, r) => sum + r.measurements.errorCount, 0);
 }
 
 function renderMeasurements(r: DrillResult): string {
@@ -154,15 +191,11 @@ function renderDrillCard(r: DrillResult): string {
 
       <section class="remediation">
         <div class="remediation-head">
-          <div class="section-label">${r.status === 'FAIL' ? 'Code-level fix suggestion' : 'Summary'}</div>
+          <div class="section-label">${r.status === 'FAIL' ? 'Recommended SDK Fix' : 'Verification Summary'}</div>
           ${snippet ? `<button type="button" class="copy-btn" data-copy>Copy snippet</button>` : ''}
         </div>
         <p class="remediation-text">${escapeHtml(r.remediationHint)}</p>
-        ${
-          snippet
-            ? `<pre class="code-fix"><code>${escapeHtml(snippet)}</code></pre>`
-            : ''
-        }
+        ${snippet ? `<pre class="code-fix"><code>${escapeHtml(snippet)}</code></pre>` : ''}
       </section>
 
       <details class="evidence-section"${openTimeline}>
@@ -180,29 +213,41 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
   const { scorecard, results } = safeReport;
   const executed = scorecard.passed + scorecard.failed + scorecard.errored;
   const accent = scoreColor(scorecard.scorePercent);
+  const verdict = verdictText(scorecard.scorePercent, scorecard.errored);
+  const radius = 34;
+  const circumference = Math.round(2 * Math.PI * radius * 10) / 10;
+  const dashOffset =
+    Math.round((circumference - (Math.max(0, Math.min(100, scorecard.scorePercent)) / 100) * circumference) * 10) / 10;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlagDrill Resilience Report | ${escapeHtml(safeReport.targetBaseUrl)}</title>
+  <title>FlagDrill Resilience Audit | ${escapeHtml(safeReport.targetBaseUrl)}</title>
   <style>
     :root {
-      --bg: #f6f6f4;
+      --bg: #f5f5f7;
       --surface: #ffffff;
-      --surface-alt: #f4f4f5;
-      --border: #e4e4e7;
-      --border-strong: #d4d4d8;
-      --text: #18181b;
-      --text-secondary: #3f3f46;
-      --muted: #71717a;
-      --pass: #15803d;
-      --fail: #b91c1c;
-      --error: #b45309;
-      --skipped: #52525b;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      --surface-muted: #f9f9fb;
+      --segmented-bg: #e8e8ed;
+      --border: rgba(0, 0, 0, 0.08);
+      --border-strong: rgba(0, 0, 0, 0.16);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.03);
+      --text: #1d1d1f;
+      --text-secondary: #424245;
+      --muted: #6e6e73;
+      --accent: #0071e3;
+      --pass: #248a3d;
+      --pass-bg: rgba(36, 138, 61, 0.08);
+      --fail: #d70015;
+      --fail-bg: rgba(215, 0, 21, 0.08);
+      --error: #b25000;
+      --error-bg: rgba(178, 80, 0, 0.08);
+      --skipped: #6e6e73;
+      --skipped-bg: rgba(110, 110, 115, 0.08);
+      --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif;
     }
     * { box-sizing: border-box; }
     body {
@@ -211,65 +256,129 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       color: var(--text);
       font-family: var(--sans);
       line-height: 1.5;
-      padding: 36px 24px 64px;
+      padding: 40px 24px 72px;
       -webkit-font-smoothing: antialiased;
     }
     .container {
-      max-width: 1080px;
+      max-width: 1040px;
       margin: 0 auto;
     }
-    .hero {
+    .topbar {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      align-items: flex-start;
-      gap: 24px;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .brand-mark {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+    .brand-motto {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .print-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: var(--sans);
+    }
+    .print-btn:hover {
+      background: var(--surface-muted);
+    }
+
+    .hero {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 24px 28px;
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 28px 32px;
       margin-bottom: 20px;
+    }
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
     }
     .eyebrow {
       font-size: 11px;
       font-weight: 600;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
       margin-bottom: 6px;
     }
     h1 {
-      margin: 0 0 12px;
-      font-size: 24px;
+      margin: 0 0 6px;
+      font-size: 28px;
       font-weight: 700;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
+    }
+    .verdict-detail {
+      margin: 0 0 14px;
+      font-size: 14px;
+      color: var(--text-secondary);
+      max-width: 560px;
     }
     .meta {
       display: flex;
       flex-wrap: wrap;
       gap: 8px 20px;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12.5px;
     }
     .meta strong {
       color: var(--text);
-      font-weight: 600;
+      font-weight: 500;
       font-family: var(--mono);
       font-size: 12px;
     }
-    .score-box {
+
+    .score-ring-box {
       display: flex;
       align-items: center;
-      gap: 20px;
-      background: var(--surface-alt);
+      gap: 18px;
+      background: var(--surface-muted);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 12px;
       padding: 14px 20px;
     }
-    .score-num {
-      font-size: 40px;
+    .ring-wrap {
+      position: relative;
+      width: 82px;
+      height: 82px;
+      flex-shrink: 0;
+    }
+    .ring-svg {
+      transform: rotate(-90deg);
+      width: 82px;
+      height: 82px;
+    }
+    .ring-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
       font-weight: 700;
-      line-height: 1;
+      letter-spacing: -0.02em;
       font-variant-numeric: tabular-nums;
       color: ${accent};
     }
@@ -283,7 +392,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
     }
     .counts {
       display: flex;
-      gap: 12px;
+      gap: 10px;
       margin-top: 6px;
       flex-wrap: wrap;
       font-size: 12px;
@@ -295,6 +404,34 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
     .count-error { color: var(--error); }
     .count-skipped { color: var(--skipped); }
 
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 22px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+    .telemetry-cell {
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .telemetry-k {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .telemetry-v {
+      font-size: 15px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
     .toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -304,58 +441,64 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       margin-bottom: 16px;
     }
     .filter-group {
-      display: flex;
+      display: inline-flex;
       flex-wrap: wrap;
-      gap: 6px;
+      background: var(--segmented-bg);
+      padding: 3px;
+      border-radius: 9px;
+      gap: 2px;
     }
     .filter-btn {
-      background: var(--surface);
+      background: transparent;
       color: var(--text-secondary);
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      border: 0;
+      border-radius: 7px;
       padding: 6px 12px;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
       font-family: var(--sans);
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
     .filter-btn:hover {
-      border-color: var(--border-strong);
       color: var(--text);
     }
     .filter-btn.active {
-      background: var(--text);
-      color: var(--surface);
-      border-color: var(--text);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
     }
     .search-input {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 12px;
+      border-radius: 9px;
+      padding: 7px 12px;
       font-size: 13px;
-      min-width: 220px;
+      min-width: 230px;
       font-family: var(--sans);
     }
     .search-input:focus {
       outline: none;
-      border-color: var(--text);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.14);
     }
 
     .cards {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 14px;
+      gap: 12px;
     }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 20px 22px;
+      border-radius: 14px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+      padding: 20px 24px;
     }
     .card-skipped {
-      background: #fafafa;
+      background: var(--surface-muted);
     }
     .card-head {
       display: flex;
@@ -377,12 +520,10 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       align-items: center;
       gap: 6px;
       font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      padding: 3px 8px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: var(--surface);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding: 3px 9px;
+      border-radius: 999px;
     }
     .dot {
       width: 6px;
@@ -390,15 +531,16 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       border-radius: 999px;
       background: currentColor;
     }
-    .badge-pass { color: var(--pass); border-color: #bbf7d0; }
-    .badge-fail { color: var(--fail); border-color: #fecaca; }
-    .badge-error { color: var(--error); border-color: #fde68a; }
-    .badge-skipped { color: var(--skipped); border-color: var(--border); }
+    .badge-pass { color: var(--pass); background: var(--pass-bg); }
+    .badge-fail { color: var(--fail); background: var(--fail-bg); }
+    .badge-error { color: var(--error); background: var(--error-bg); }
+    .badge-skipped { color: var(--skipped); background: var(--skipped-bg); }
 
     .drill-title {
       margin: 0;
       font-size: 17px;
       font-weight: 600;
+      letter-spacing: -0.01em;
       font-family: var(--mono);
     }
     .metrics-row {
@@ -407,22 +549,22 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       gap: 8px;
     }
     .metric {
-      background: var(--surface-alt);
+      background: var(--surface-muted);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 12px;
-      min-width: 88px;
+      border-radius: 8px;
+      padding: 6px 11px;
+      min-width: 84px;
     }
     .metric-label {
       display: block;
       font-size: 10px;
-      font-weight: 600;
+      font-weight: 500;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.04em;
       color: var(--muted);
     }
     .metric-value {
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
@@ -440,7 +582,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       color: var(--muted);
       margin-bottom: 4px;
     }
@@ -451,30 +593,29 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
     }
     .copy-btn {
       background: var(--surface);
-      color: var(--text-secondary);
+      color: var(--accent);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 3px 9px;
-      font-size: 11px;
-      font-weight: 600;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 11.5px;
+      font-weight: 500;
       cursor: pointer;
       font-family: var(--sans);
     }
     .copy-btn:hover {
-      border-color: var(--text);
-      color: var(--text);
+      background: rgba(0, 113, 227, 0.06);
+      border-color: rgba(0, 113, 227, 0.3);
     }
     .code-fix {
       margin: 10px 0 0;
-      padding: 12px 14px;
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 6px;
+      padding: 14px 16px;
+      background: #1c1c1e;
+      border-radius: 10px;
       overflow-x: auto;
       font-family: var(--mono);
       font-size: 12.5px;
       line-height: 1.55;
-      color: #f4f4f5;
+      color: #f5f5f7;
     }
     .evidence-section {
       margin-top: 14px;
@@ -495,7 +636,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       max-height: 240px;
       overflow-y: auto;
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 10px;
       background: var(--surface);
     }
     .timeline {
@@ -505,8 +646,8 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
     }
     .timeline th {
       text-align: left;
-      padding: 7px 12px;
-      background: var(--surface-alt);
+      padding: 8px 12px;
+      background: var(--surface-muted);
       color: var(--muted);
       font-size: 11px;
       font-weight: 600;
@@ -517,7 +658,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       border-bottom: 1px solid var(--border);
     }
     .timeline td {
-      padding: 6px 12px;
+      padding: 7px 12px;
       border-top: 1px solid var(--border);
       vertical-align: top;
     }
@@ -541,31 +682,73 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       word-break: break-all;
     }
     .muted { color: var(--muted); }
+
+    @media print {
+      body { background: #ffffff; padding: 12px; }
+      .toolbar, .print-btn, .copy-btn { display: none; }
+      .hero, .card { box-shadow: none; break-inside: avoid; }
+    }
   </style>
 </head>
 <body>
   <main class="container">
+    <div class="topbar">
+      <div class="brand">
+        <span class="brand-mark">FlagDrill</span>
+        <span class="brand-motto">Other tools help you manage flags. FlagDrill proves your app survives when they fail.</span>
+      </div>
+      <button type="button" class="print-btn" onclick="window.print()">Export PDF</button>
+    </div>
+
     <section class="hero">
-      <div>
-        <div class="eyebrow">FlagDrill Audit Report</div>
-        <h1>Feature Flag Resilience Scorecard</h1>
-        <div class="meta">
-          <span>Target: <strong>${escapeHtml(safeReport.targetBaseUrl)}</strong></span>
-          <span>Flag: <strong>${escapeHtml(safeReport.featureKey)}</strong></span>
-          <span>Generated: <strong>${escapeHtml(safeReport.generatedAt)}</strong></span>
+      <div class="hero-top">
+        <div>
+          <div class="eyebrow">Resilience Verification</div>
+          <h1>${escapeHtml(verdict.title)}</h1>
+          <p class="verdict-detail">${escapeHtml(verdict.detail)}</p>
+          <div class="meta">
+            <span>Target: <strong>${escapeHtml(safeReport.targetBaseUrl)}</strong></span>
+            <span>Flag: <strong>${escapeHtml(safeReport.featureKey)}</strong></span>
+            <span>Generated: <strong>${escapeHtml(safeReport.generatedAt)}</strong></span>
+          </div>
+        </div>
+
+        <div class="score-ring-box">
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 82 82" aria-hidden="true">
+              <circle cx="41" cy="41" r="${radius}" fill="none" stroke="#e5e5ea" stroke-width="6"></circle>
+              <circle cx="41" cy="41" r="${radius}" fill="none" stroke="${accent}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${dashOffset}"></circle>
+            </svg>
+            <div class="ring-label">${scorecard.scorePercent}%</div>
+          </div>
+          <div>
+            <div class="score-sub"><strong>${scorecard.passed} / ${executed}</strong> executed passed</div>
+            <div class="counts">
+              <span class="count-pass">${scorecard.passed} PASS</span>
+              <span class="count-fail">${scorecard.failed} FAIL</span>
+              <span class="count-error">${scorecard.errored} ERROR</span>
+              <span class="count-skipped">${scorecard.skipped} SKIPPED</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="score-box">
-        <div class="score-num">${scorecard.scorePercent}%</div>
-        <div>
-          <div class="score-sub"><strong>${scorecard.passed} / ${executed}</strong> executed passed (skipped excluded)</div>
-          <div class="counts">
-            <span class="count-pass">${scorecard.passed} PASS</span>
-            <span class="count-fail">${scorecard.failed} FAIL</span>
-            <span class="count-error">${scorecard.errored} ERROR</span>
-            <span class="count-skipped">${scorecard.skipped} SKIPPED</span>
-          </div>
+      <div class="telemetry-strip">
+        <div class="telemetry-cell">
+          <span class="telemetry-k">Drills Evaluated</span>
+          <span class="telemetry-v">${executed} active (${scorecard.skipped} skipped)</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-k">Total Probe Errors</span>
+          <span class="telemetry-v">${totalErrors(results)}</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-k">Peak p95 Latency</span>
+          <span class="telemetry-v">${escapeHtml(maxObservedP95(results))}</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-k">Baseline Recovery</span>
+          <span class="telemetry-v">${scorecard.errored === 0 ? 'Verified Restored' : `${scorecard.errored} Error(s)`}</span>
         </div>
       </div>
     </section>
@@ -573,12 +756,12 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
     <div class="toolbar">
       <div class="filter-group" role="group" aria-label="Filter drills by status">
         <button type="button" class="filter-btn active" data-filter="ALL">All (${results.length})</button>
-        <button type="button" class="filter-btn" data-filter="PASS">PASS (${scorecard.passed})</button>
-        <button type="button" class="filter-btn" data-filter="FAIL">FAIL (${scorecard.failed})</button>
-        <button type="button" class="filter-btn" data-filter="ERROR">ERROR (${scorecard.errored})</button>
-        <button type="button" class="filter-btn" data-filter="SKIPPED">SKIPPED (${scorecard.skipped})</button>
+        <button type="button" class="filter-btn" data-filter="PASS">Pass (${scorecard.passed})</button>
+        <button type="button" class="filter-btn" data-filter="FAIL">Fail (${scorecard.failed})</button>
+        <button type="button" class="filter-btn" data-filter="ERROR">Error (${scorecard.errored})</button>
+        <button type="button" class="filter-btn" data-filter="SKIPPED">Skipped (${scorecard.skipped})</button>
       </div>
-      <input type="search" class="search-input" id="drill-search" placeholder="Filter drills by name..." />
+      <input type="search" class="search-input" id="drill-search" placeholder="Search drills..." />
     </div>
 
     <section class="cards">
