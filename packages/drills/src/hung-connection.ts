@@ -1,4 +1,4 @@
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { calculatePercentile } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
 import { evaluateAllProbes } from './helpers.js';
@@ -25,6 +25,19 @@ export class HungConnectionDrill implements Drill {
   async inject(ctx: DrillContext): Promise<void> {
     // timeout=0 stops all response data indefinitely while keeping the TCP socket open
     await this.toxi(ctx).addTimeoutToxic(ctx.proxyName, 0, 'downstream');
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const toxi = this.toxi(ctx);
+    const toxics = await toxi.listToxics(ctx.proxyName);
+    const hasTimeout = toxics.some((t) => t.type === 'timeout');
+    return {
+      verified: hasTimeout,
+      checkedAt: new Date().toISOString(),
+      evidence: hasTimeout
+        ? `Toxiproxy confirmed blackholed TCP timeout toxic active on '${ctx.proxyName}'`
+        : `Toxiproxy failed to register timeout toxic on '${ctx.proxyName}'`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

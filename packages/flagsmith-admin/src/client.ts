@@ -234,6 +234,18 @@ export class FlagsmithAdminClient {
   }
 
   /**
+   * Returns a single feature state by its ID within an environment.
+   */
+  async getFeatureState(envApiKey: string, featureStateId: number): Promise<FeatureState> {
+    const states = await this.getFeatureStates(envApiKey);
+    const found = states.find((s) => s.id === featureStateId);
+    if (!found) {
+      throw new Error(`Feature state ${featureStateId} not found in environment ${envApiKey}`);
+    }
+    return found;
+  }
+
+  /**
    * PATCH /api/v1/environments/<envKey>/featurestates/<id>/
    * Updates enabled state and/or the remote config value.
    *

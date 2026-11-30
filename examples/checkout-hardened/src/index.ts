@@ -16,9 +16,9 @@ const flagsmithUrl = process.env.FLAGSMITH_PROXY_URL || 'http://localhost:8001/a
 // ─── Schema Validation for Remote Config ────────────────────────────────────
 // Hardened: guarantees valid typed configuration even if Flagsmith serves malformed data
 const CheckoutConfigSchema = z.object({
-  maxItems: z.number().int().positive(),
-  theme: z.string().min(1),
-});
+  maxItems: z.number().int().min(1).max(100),
+  theme: z.enum(['default', 'light', 'dark']),
+}).strict();
 
 type CheckoutConfig = z.infer<typeof CheckoutConfigSchema>;
 
@@ -26,6 +26,16 @@ const SAFE_FALLBACK_CONFIG: CheckoutConfig = {
   maxItems: 1,
   theme: 'default',
 };
+
+function escapeHtml(raw: unknown): string {
+  const str = typeof raw === 'string' ? raw : String(raw ?? '');
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // ─── Hardened Flagsmith Client ──────────────────────────────────────────────
 // Best practices implemented:
@@ -77,22 +87,32 @@ app.get('/health', (_req, res) => {
 app.get('/api/checkout/status', async (_req, res) => {
   try {
     const flags = await flagsmith.getEnvironmentFlags();
+    const flag = flags.getFlag('checkout_v2');
+    const isDefault = flag?.isDefault === true;
     const enabled = flags.isFeatureEnabled('checkout_v2');
     const rawVal = flags.getFeatureValue('checkout_v2');
     const parsed = parseCheckoutConfig(rawVal);
 
-    // If remote config is malformed or invalid type, safely fall back to v1 checkout
-    const safeEnabled = enabled && parsed.valid;
+    // BUG-02 fix: distinguish remote synced flag from SDK default fallback
+    const source = isDefault
+      ? 'default-fallback'
+      : !parsed.valid
+      ? 'malformed-fallback'
+      : 'remote-synced';
+
+    const safeEnabled = enabled && parsed.valid && !isDefault;
 
     res.json({
       checkoutV2Enabled: safeEnabled,
-      config: parsed.config,
+      config: isDefault || !parsed.valid ? SAFE_FALLBACK_CONFIG : parsed.config,
+      source,
     });
   } catch {
     // Even if Flagsmith fails completely, serve safe fallback with HTTP 200
     res.json({
       checkoutV2Enabled: false,
       config: SAFE_FALLBACK_CONFIG,
+      source: 'offline-fallback',
     });
   }
 });
@@ -102,16 +122,34 @@ app.get('/', async (_req, res) => {
   const start = performance.now();
   let isV2 = false;
   let config: CheckoutConfig = SAFE_FALLBACK_CONFIG;
+  let source: 'remote-synced' | 'default-fallback' | 'malformed-fallback' | 'offline-fallback' = 'offline-fallback';
   let usedFallback = false;
 
   try {
     const flags = await flagsmith.getEnvironmentFlags();
+    const flag = flags.getFlag('checkout_v2');
+    const isDefault = flag?.isDefault === true;
     const enabled = flags.isFeatureEnabled('checkout_v2');
     const parsed = parseCheckoutConfig(flags.getFeatureValue('checkout_v2'));
-    isV2 = enabled && parsed.valid;
-    config = parsed.config;
-    usedFallback = !parsed.valid;
+
+    if (isDefault) {
+      source = 'default-fallback';
+      isV2 = false;
+      config = SAFE_FALLBACK_CONFIG;
+      usedFallback = true;
+    } else if (!parsed.valid) {
+      source = 'malformed-fallback';
+      isV2 = false;
+      config = SAFE_FALLBACK_CONFIG;
+      usedFallback = true;
+    } else {
+      source = 'remote-synced';
+      isV2 = enabled;
+      config = parsed.config;
+      usedFallback = false;
+    }
   } catch {
+    source = 'offline-fallback';
     isV2 = false;
     config = SAFE_FALLBACK_CONFIG;
     usedFallback = true;
@@ -272,7 +310,7 @@ app.get('/', async (_req, res) => {
     <div class="telemetry">
       <div><span class="t-label">Evaluation Mode</span><span class="t-val">Local Memory</span></div>
       <div><span class="t-label">Eval Latency</span><span class="t-val">${evalMs} ms</span></div>
-      <div><span class="t-label">Fallback Guard</span><span class="t-val">1s + Zod</span></div>
+      <div><span class="t-label">Flag Source</span><span class="t-val">${escapeHtml(source)}</span></div>
     </div>
   </div>
 </body>

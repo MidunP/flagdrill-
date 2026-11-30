@@ -7,6 +7,7 @@ export interface Scorecard {
   errored: number;
   skipped: number;
   scorePercent: number; // passed / executed (skipped excluded)
+  coveragePercent: number; // executed / total * 100
 }
 
 /**
@@ -50,6 +51,7 @@ export function computeScorecard(results: DrillResult[]): Scorecard {
 
   const executed = passed + failed + errored;
   const scorePercent = executed > 0 ? Math.round((passed / executed) * 100) : 0;
+  const coveragePercent = results.length > 0 ? Math.round((executed / results.length) * 100) : 0;
 
   return {
     total: results.length,
@@ -58,6 +60,7 @@ export function computeScorecard(results: DrillResult[]): Scorecard {
     errored,
     skipped,
     scorePercent,
+    coveragePercent,
   };
 }
 

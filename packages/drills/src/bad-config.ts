@@ -1,4 +1,4 @@
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { FlagsmithAdminClient } from '@flagdrill/flagsmith-admin';
 import { observeFallbackWindow, waitForRecovery } from './helpers.js';
 
@@ -62,6 +62,19 @@ export class BadConfigDrill implements Drill {
       },
       this.versionIds(ctx),
     );
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const admin = this.admin(ctx);
+    const state = await admin.getFeatureState(ctx.envApiKey, ctx.featureStateId);
+    const verified = state.feature_state_value === '{malformed-json-from-flagdrill';
+    return {
+      verified,
+      checkedAt: new Date().toISOString(),
+      evidence: verified
+        ? `Flagsmith Admin API confirmed corrupt config string injected: '${state.feature_state_value}'`
+        : `Flagsmith Admin API value mismatch: expected malformed JSON, got '${state.feature_state_value}'`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

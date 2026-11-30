@@ -1,6 +1,6 @@
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { executeAllProbes } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
 import { evaluateAllProbes, waitForRecovery } from './helpers.js';
@@ -35,6 +35,19 @@ export class OutageStartupDrill implements Drill {
     await this.toxi(ctx).disableProxy(ctx.proxyName);
     // 2. Restart the app while Flagsmith is unreachable
     await execAsync(ctx.restartCommand, { timeout: 30000 });
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const toxi = this.toxi(ctx);
+    const proxy = await toxi.getProxy(ctx.proxyName);
+    const verified = !proxy.enabled;
+    return {
+      verified,
+      checkedAt: new Date().toISOString(),
+      evidence: verified
+        ? `Toxiproxy confirmed proxy '${ctx.proxyName}' disabled before target boot`
+        : `Toxiproxy reports proxy '${ctx.proxyName}' is still enabled`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

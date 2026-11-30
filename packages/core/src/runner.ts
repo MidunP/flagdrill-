@@ -95,6 +95,26 @@ export async function runDrill(
     await drill.inject(ctx);
     logEvidence('fault_inject_complete');
 
+    // ── 3b. Fault Verification Canary (BUG-04) ─────────────────────────────
+    if (drill.verifyFault) {
+      opts?.onProgress?.({ drillId: drill.id, phase: 'inject', message: 'Verifying fault injection' });
+      const faultCheck = await drill.verifyFault(ctx);
+      logEvidence('fault_verified', faultCheck);
+      if (!faultCheck.verified) {
+        return {
+          id: drill.id,
+          status: 'ERROR',
+          measurements: {
+            durationMs: Math.round(performance.now() - startMs),
+            probeCount: 0,
+            errorCount: 1,
+          },
+          evidence,
+          remediationHint: `Fault injection could not be verified: ${faultCheck.evidence}`,
+        };
+      }
+    }
+
     // ── 4. Observe ─────────────────────────────────────────────────────────
     opts?.onProgress?.({ drillId: drill.id, phase: 'observe', message: 'Observing behavior' });
     logEvidence('observe_start');

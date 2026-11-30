@@ -1,4 +1,4 @@
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync, unlinkSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import {
   runDrill,
@@ -24,6 +24,7 @@ export async function runCommand(options: {
   json: boolean;
   config: string;
   output?: string;
+  allowDestructive?: boolean;
 }): Promise<void> {
   let config: FlagdrillConfig;
   try {
@@ -33,6 +34,47 @@ export async function runCommand(options: {
     process.exit(2);
   }
 
+  // ── 0. Concurrency Lock & Recovery Warning (BUG-05, BUG-08) ──────────────────
+  const dotFlagdrillDir = resolve('.flagdrill');
+  mkdirSync(dotFlagdrillDir, { recursive: true });
+  const lockPath = resolve(dotFlagdrillDir, 'active-run.lock');
+  const recoveryPath = resolve(dotFlagdrillDir, 'recovery.json');
+
+  if (existsSync(lockPath)) {
+    try {
+      const lockData = JSON.parse(readFileSync(lockPath, 'utf8'));
+      console.error(
+        `ERROR: Another FlagDrill run is currently active (PID ${lockData.pid}, started at ${lockData.startedAt}).`,
+      );
+      console.error('If this is a stale lock from a terminated run, run `flagdrill recover` or remove .flagdrill/active-run.lock.');
+      process.exit(2);
+    } catch {
+      // Stale or unparseable lock, continue
+    }
+  }
+
+  if (existsSync(recoveryPath) && !options.json) {
+    console.warn(
+      '⚠ WARNING: An interrupted drill was detected in .flagdrill/recovery.json. Run `flagdrill recover` if baseline was not restored.\n',
+    );
+  }
+
+  // Acquire lock
+  writeFileSync(
+    lockPath,
+    JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }, null, 2),
+    'utf8',
+  );
+
+  const releaseLockAndJournal = () => {
+    try {
+      if (existsSync(lockPath)) unlinkSync(lockPath);
+    } catch {}
+    try {
+      if (existsSync(recoveryPath)) unlinkSync(recoveryPath);
+    } catch {}
+  };
+
   let adminToken: string;
   let targets: Awaited<ReturnType<typeof connectFlagsmithTarget>>['targets'];
   try {
@@ -40,6 +82,7 @@ export async function runCommand(options: {
     adminToken = conn.adminToken;
     targets = conn.targets;
   } catch (err: unknown) {
+    releaseLockAndJournal();
     console.error('Failed to connect or resolve Flagsmith target:', err instanceof Error ? err.message : err);
     process.exit(2);
   }
@@ -62,6 +105,7 @@ export async function runCommand(options: {
     } catch {
       // Best-effort
     }
+    releaseLockAndJournal();
     process.exit(2);
   };
   process.on('SIGINT', () => {
@@ -98,49 +142,76 @@ export async function runCommand(options: {
 
   // ── 7. Run Drills Sequentially Across Configured Flag Targets ──────────────
   const results: DrillResult[] = [];
-  for (const target of targets) {
-    const ctx: DrillContext = {
-      flagsmithApiUrl: config.flagsmith.apiUrl,
-      flagsmithToken: adminToken,
-      envApiKey: config.flagsmith.environmentKey,
-      environmentId: target.environmentId,
-      projectId: config.flagsmith.projectId,
-      featureKey: target.featureKey,
-      featureId: target.featureId,
-      featureStateId: target.featureStateId,
-      toxiproxyUrl: config.toxiproxy.url,
-      proxyName: config.toxiproxy.proxyName,
-      targetBaseUrl: config.target.baseUrl,
-      probes: config.probes,
-      thresholds: config.thresholds,
-      ...(config.target.restartCommand ? { restartCommand: config.target.restartCommand } : {}),
-      allowDestructive: config.allowDestructive,
-    };
+  try {
+    for (const target of targets) {
+      const ctx: DrillContext = {
+        flagsmithApiUrl: config.flagsmith.apiUrl,
+        flagsmithToken: adminToken,
+        envApiKey: config.flagsmith.environmentKey,
+        environmentId: target.environmentId,
+        projectId: config.flagsmith.projectId,
+        featureKey: target.featureKey,
+        featureId: target.featureId,
+        featureStateId: target.featureStateId,
+        toxiproxyUrl: config.toxiproxy.url,
+        proxyName: config.toxiproxy.proxyName,
+        targetBaseUrl: config.target.baseUrl,
+        probes: config.probes,
+        thresholds: config.thresholds,
+        ...(config.target.restartCommand ? { restartCommand: config.target.restartCommand } : {}),
+        allowDestructive: Boolean(config.allowDestructive || options.allowDestructive),
+      };
 
-    for (const drill of drillsToRun) {
-      const displayId = multiFlag ? `${target.featureKey}:${drill.id}` : drill.id;
-      activeDrillId = drill.id;
-      if (!options.json) {
-        process.stdout.write(`→ [${displayId}] ${drill.description.slice(0, 50)}... `);
-      }
+      for (const drill of drillsToRun) {
+        const displayId = multiFlag ? `${target.featureKey}:${drill.id}` : drill.id;
+        activeDrillId = drill.id;
 
-      const rawRes = await runDrill(drill, ctx);
-      const res: DrillResult = multiFlag ? { ...rawRes, id: displayId } : rawRes;
-      activeDrillId = null;
-      results.push(res);
+        // Journal drill to recovery state
+        writeFileSync(
+          recoveryPath,
+          JSON.stringify(
+            {
+              runId: `run-${Date.now()}`,
+              activeDrill: drill.id,
+              startedAt: new Date().toISOString(),
+              proxyName: config.toxiproxy.proxyName,
+              toxiproxyUrl: config.toxiproxy.url,
+              flagsmithApiUrl: config.flagsmith.apiUrl,
+              featureKey: target.featureKey,
+              featureId: target.featureId,
+              environmentId: target.environmentId,
+              featureStateId: target.featureStateId,
+            },
+            null,
+            2,
+          ),
+          'utf8',
+        );
 
-      if (!options.json) {
-        const statusSymbol =
-          res.status === 'PASS'
-            ? '✓ PASS'
-            : res.status === 'FAIL'
-            ? '✗ FAIL'
-            : res.status === 'SKIPPED'
-            ? '⊘ SKIPPED'
-            : '⚠ ERROR';
-        console.log(statusSymbol);
+        if (!options.json) {
+          process.stdout.write(`→ [${displayId}] ${drill.description.slice(0, 50)}... `);
+        }
+
+        const rawRes = await runDrill(drill, ctx);
+        const res: DrillResult = multiFlag ? { ...rawRes, id: displayId } : rawRes;
+        activeDrillId = null;
+        results.push(res);
+
+        if (!options.json) {
+          const statusSymbol =
+            res.status === 'PASS'
+              ? '✓ PASS'
+              : res.status === 'FAIL'
+              ? '✗ FAIL'
+              : res.status === 'SKIPPED'
+              ? '⊘ SKIPPED'
+              : '⚠ ERROR';
+          console.log(statusSymbol);
+        }
       }
     }
+  } finally {
+    releaseLockAndJournal();
   }
 
   // ── 8. Persist Run Artifact (Secrets Redacted) ─────────────────────────────
@@ -163,7 +234,10 @@ export async function runCommand(options: {
   } else {
     console.log('\n━━━ Resilience Scorecard ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
     console.log(
-      `Score: ${scorecard.scorePercent}% (${scorecard.passed}/${scorecard.passed + scorecard.failed + scorecard.errored} passed, ${scorecard.skipped} skipped)\n`,
+      `Resilience Score:  ${scorecard.scorePercent}% (${scorecard.passed}/${scorecard.passed + scorecard.failed + scorecard.errored} passed, ${scorecard.skipped} skipped)`,
+    );
+    console.log(
+      `Scenario Coverage: ${scorecard.coveragePercent}% (${scorecard.passed + scorecard.failed + scorecard.errored}/${scorecard.total} scenarios evaluated)\n`,
     );
 
     console.log('ID                 STATUS     DURATION   ERRORS  REMEDIATION');

@@ -19,4 +19,5 @@ export type {
   DrillMeasurements,
   DrillResult,
   DrillStatus,
+  FaultVerification,
 } from './types.js';

@@ -1,4 +1,4 @@
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { FlagsmithAdminClient, type Feature } from '@flagdrill/flagsmith-admin';
 import { observeFallbackWindow, waitForRecovery } from './helpers.js';
 
@@ -75,6 +75,20 @@ export class FlagMissingDrill implements Drill {
       throw new Error('Missing feature snapshot before delete');
     }
     await this.admin(ctx).deleteFeature(ctx.projectId, this.snapshot.feature.id);
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const admin = this.admin(ctx);
+    const features = await admin.getFeatures(ctx.projectId);
+    const exists = features.some((f) => f.name === ctx.featureKey);
+    const verified = !exists;
+    return {
+      verified,
+      checkedAt: new Date().toISOString(),
+      evidence: verified
+        ? `Flagsmith Admin API confirmed feature '${ctx.featureKey}' is deleted from project ${ctx.projectId}`
+        : `Flagsmith Admin API reports feature '${ctx.featureKey}' still exists`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

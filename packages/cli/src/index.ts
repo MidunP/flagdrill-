@@ -13,6 +13,7 @@ import { reportCommand } from './commands/report.js';
 import { listCommand } from './commands/list.js';
 import { doctorCommand } from './commands/doctor.js';
 import { compareCommand } from './commands/compare.js';
+import { recoverCommand } from './commands/recover.js';
 
 const program = new Command();
 
@@ -73,8 +74,18 @@ program
     'flagdrill.config.yml',
   )
   .option('-o, --output <path>', 'Path to save JSON run report', '.flagdrill/last-run.json')
-  .action((opts: { drill?: string; json: boolean; config: string; output?: string }) => {
+  .option('--allow-destructive', 'Allow destructive drills (such as flag deletion) to execute', false)
+  .action((opts: { drill?: string; json: boolean; config: string; output?: string; allowDestructive?: boolean }) => {
     runCommand(opts).catch(die);
+  });
+
+// ─── recover ─────────────────────────────────────────────────────────────────
+program
+  .command('recover')
+  .description('Restore infrastructure, Toxiproxy, and Flagsmith flags from an interrupted drill')
+  .option('-c, --config <path>', 'Path to config file', 'flagdrill.config.yml')
+  .action((opts: { config: string }) => {
+    recoverCommand(opts).catch(die);
   });
 
 // ─── report ──────────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { calculatePercentile } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
 import { evaluateAllProbes } from './helpers.js';
@@ -25,6 +25,19 @@ export class SlowApiDrill implements Drill {
     const toxi = this.toxi(ctx);
     // Inject 5000ms latency on downstream traffic through the proxy
     await toxi.addLatencyToxic(ctx.proxyName, 5000, 0, 'downstream');
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const toxi = this.toxi(ctx);
+    const toxics = await toxi.listToxics(ctx.proxyName);
+    const hasLatency = toxics.some((t) => t.type === 'latency');
+    return {
+      verified: hasLatency,
+      checkedAt: new Date().toISOString(),
+      evidence: hasLatency
+        ? `Toxiproxy confirmed latency toxic active on proxy '${ctx.proxyName}' (5000ms)`
+        : `Toxiproxy failed to register latency toxic on proxy '${ctx.proxyName}'`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

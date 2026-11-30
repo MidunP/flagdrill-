@@ -30,6 +30,13 @@ export interface DrillEvidence {
   data?: unknown;
 }
 
+/** Result of independent fault verification before observation begins. */
+export interface FaultVerification {
+  verified: boolean;
+  checkedAt: string;
+  evidence: string;
+}
+
 export interface DrillResult {
   id: string;
   status: DrillStatus;
@@ -96,6 +103,8 @@ export interface Drill {
   shouldSkip?(ctx: DrillContext): Promise<string | null> | string | null;
   setup(ctx: DrillContext): Promise<void>;
   inject(ctx: DrillContext): Promise<void>;
+  /** Optional independent fault verification step before observation starts. */
+  verifyFault?(ctx: DrillContext): Promise<FaultVerification>;
   observe(ctx: DrillContext): Promise<DrillResult>;
   restore(ctx: DrillContext): Promise<void>;
 }

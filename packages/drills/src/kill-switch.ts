@@ -1,4 +1,4 @@
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { executeAllProbes } from '@flagdrill/core';
 import { FlagsmithAdminClient } from '@flagdrill/flagsmith-admin';
 
@@ -41,6 +41,19 @@ export class KillSwitchDrill implements Drill {
       { enabled: false },
       this.versionIds(ctx),
     );
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const admin = this.admin(ctx);
+    const state = await admin.getFeatureState(ctx.envApiKey, ctx.featureStateId);
+    const verified = !state.enabled;
+    return {
+      verified,
+      checkedAt: new Date().toISOString(),
+      evidence: verified
+        ? `Flagsmith Admin API confirmed feature state '${ctx.featureKey}' is disabled (enabled: false)`
+        : `Flagsmith Admin API reports feature state '${ctx.featureKey}' is still enabled`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

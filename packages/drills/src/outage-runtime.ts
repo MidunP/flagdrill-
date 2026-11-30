@@ -1,4 +1,4 @@
-import type { Drill, DrillContext, DrillResult, DrillEvidence } from '@flagdrill/core';
+import type { Drill, DrillContext, DrillResult, DrillEvidence, FaultVerification } from '@flagdrill/core';
 import { ToxiproxyClient } from '@flagdrill/toxiproxy';
 import { evaluateAllProbes } from './helpers.js';
 
@@ -21,6 +21,19 @@ export class OutageRuntimeDrill implements Drill {
     const toxi = this.toxi(ctx);
     // Sever connection from target app to Flagsmith
     await toxi.disableProxy(ctx.proxyName);
+  }
+
+  async verifyFault(ctx: DrillContext): Promise<FaultVerification> {
+    const toxi = this.toxi(ctx);
+    const proxy = await toxi.getProxy(ctx.proxyName);
+    const verified = !proxy.enabled;
+    return {
+      verified,
+      checkedAt: new Date().toISOString(),
+      evidence: verified
+        ? `Toxiproxy confirmed proxy '${ctx.proxyName}' is disabled (enabled: false)`
+        : `Toxiproxy reports proxy '${ctx.proxyName}' is still enabled`,
+    };
   }
 
   async observe(ctx: DrillContext): Promise<DrillResult> {

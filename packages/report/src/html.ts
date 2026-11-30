@@ -736,7 +736,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       <div class="telemetry-strip">
         <div class="telemetry-cell">
           <span class="telemetry-k">Drills Evaluated</span>
-          <span class="telemetry-v">${executed} active (${scorecard.skipped} skipped)</span>
+          <span class="telemetry-v">${executed} active (${scorecard.coveragePercent ?? Math.round((executed / (results.length || 1)) * 100)}% coverage)</span>
         </div>
         <div class="telemetry-cell">
           <span class="telemetry-k">Total Probe Errors</span>
