@@ -93,8 +93,8 @@ export function renderComparisonMarkdown(
   for (const id of allIds) {
     const b = baseById.get(id);
     const c = candById.get(id);
-    const bStr = b ? `${b.status} (${formatMetrics(b)})` : '—';
-    const cStr = c ? `${c.status} (${formatMetrics(c)})` : '—';
+    const bStr = b ? `${b.status} (${formatMetrics(b)})` : '-';
+    const cStr = c ? `${c.status} (${formatMetrics(c)})` : '-';
     let change = 'unchanged';
     if (b && c && b.status !== c.status) {
       change = `${b.status} -> ${c.status}`;

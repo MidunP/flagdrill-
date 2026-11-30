@@ -113,32 +113,98 @@ app.get('/', async (_req, res) => {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Checkout (Hardened App)</title>
+  <title>Checkout | Resilient Integration</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; line-height: 1.6; }
-    .card { border: 1px solid #1a7f37; border-radius: 8px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
-    .tag { display: inline-block; padding: 4px 8px; font-size: 12px; font-weight: bold; border-radius: 4px; margin-bottom: 12px; }
-    .tag-hardened { background: #dcffe4; color: #1a7f37; }
-    .status-badge { display: inline-block; padding: 6px 12px; border-radius: 20px; font-weight: bold; }
-    .badge-v2 { background: #dcffe4; color: #1a7f37; }
-    .badge-v1 { background: #f6f8fa; color: #57606a; }
-    button { background: #1a7f37; color: white; border: none; padding: 10px 20px; border-radius: 6px; font-size: 15px; cursor: pointer; }
-    button:hover { background: #116327; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      background: #f6f6f4;
+      color: #18181b;
+      margin: 0;
+      padding: 48px 20px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e4e4e7;
+      border-radius: 8px;
+      padding: 24px 28px;
+    }
+    .head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #e4e4e7;
+    }
+    .env-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #15803d;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
+    .summary {
+      background: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+    .row { display: flex; justify-content: space-between; margin: 4px 0; }
+    .total { border-top: 1px solid #d4d4d8; padding-top: 8px; margin-top: 8px; font-weight: 700; }
+    .status-line {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid #e4e4e7;
+      margin-bottom: 14px;
+    }
+    .status-ok { color: #15803d; border-color: #bbf7d0; background: #ffffff; }
+    .status-v1 { color: #3f3f46; border-color: #d4d4d8; background: #ffffff; }
+    .note { font-size: 13.5px; color: #52525b; margin: 0 0 16px; }
+    button {
+      width: 100%;
+      background: #18181b;
+      color: #ffffff;
+      border: 1px solid #18181b;
+      padding: 10px 16px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #27272a; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <span class="tag tag-hardened">HARDENED RESILIENT (PORT ${port})</span>
-    <h2>🛒 Store Checkout</h2>
-    ${
-      isV2
-        ? `<div class="status-badge badge-v2">✨ Checkout v2 (One-Click) Active</div>
-           <p>Modern streamlined checkout flow enabled via Flagsmith local evaluation.</p>
-           <button>Complete One-Click Purchase</button>`
-        : `<div class="status-badge badge-v1">📦 Legacy Checkout v1 Active</div>
-           <p>Standard multi-step checkout form (Safe Fallback).</p>
-           <button>Proceed to Step 2</button>`
-    }
+  <div class="wrap">
+    <div class="card">
+      <div class="head">
+        <h1>Order Checkout</h1>
+        <span class="env-label">Hardened App :${port}</span>
+      </div>
+      <div class="summary">
+        <div class="row"><span>Pro Plan (Annual)</span><span>$120.00</span></div>
+        <div class="row"><span>Tax</span><span>$0.00</span></div>
+        <div class="row total"><span>Total</span><span>$120.00</span></div>
+      </div>
+      ${
+        isV2
+          ? `<div class="status-line status-ok">Checkout v2 (One-Click) Active</div>
+             <p class="note">Streamlined checkout evaluated in-memory via Flagsmith local evaluation.</p>
+             <button type="button">Complete One-Click Purchase</button>`
+          : `<div class="status-line status-v1">Legacy Checkout v1 Active (Safe Fallback)</div>
+             <p class="note">Standard multi-step checkout served safely during flag fallback.</p>
+             <button type="button">Proceed to Step 2</button>`
+      }
+    </div>
   </div>
 </body>
 </html>`;

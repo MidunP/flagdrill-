@@ -67,9 +67,9 @@ function statusClass(status: DrillStatus): string {
 }
 
 function scoreColor(percent: number): string {
-  if (percent >= 80) return '#22c55e';
-  if (percent >= 50) return '#f59e0b';
-  return '#ef4444';
+  if (percent >= 80) return '#15803d';
+  if (percent >= 50) return '#b45309';
+  return '#b91c1c';
 }
 
 function formatTime(iso: string): string {
@@ -105,7 +105,7 @@ function renderMeasurements(r: DrillResult): string {
 
 function renderEvidence(r: DrillResult): string {
   if (r.evidence.length === 0) {
-    return '<p class="muted">No timeline events recorded.</p>';
+    return '<p class="muted empty-note">No timeline events recorded.</p>';
   }
 
   const rows = r.evidence
@@ -115,7 +115,7 @@ function renderEvidence(r: DrillResult): string {
         <tr>
           <td class="ts">${escapeHtml(formatTime(ev.timestamp))}</td>
           <td class="ev-name">${escapeHtml(ev.event)}</td>
-          <td class="ev-data">${dataStr ? `<code>${dataStr}</code>` : '<span class="muted">—</span>'}</td>
+          <td class="ev-data">${dataStr ? `<code>${dataStr}</code>` : '<span class="muted">-</span>'}</td>
         </tr>`;
     })
     .join('');
@@ -143,8 +143,8 @@ function renderDrillCard(r: DrillResult): string {
   return `
     <article class="card card-${r.status.toLowerCase()}" data-status="${escapeHtml(r.status)}" data-id="${escapeHtml(r.id.toLowerCase())}">
       <header class="card-head">
-        <div>
-          <span class="badge ${statusClass(r.status)}">${escapeHtml(r.status)}</span>
+        <div class="title-group">
+          <span class="badge ${statusClass(r.status)}"><span class="dot"></span>${escapeHtml(r.status)}</span>
           <h2 class="drill-title">${escapeHtml(r.id)}</h2>
         </div>
         <div class="metrics-row">
@@ -155,7 +155,7 @@ function renderDrillCard(r: DrillResult): string {
       <section class="remediation">
         <div class="remediation-head">
           <div class="section-label">${r.status === 'FAIL' ? 'Code-level fix suggestion' : 'Summary'}</div>
-          ${snippet ? `<button type="button" class="copy-btn" data-copy>Copy fix</button>` : ''}
+          ${snippet ? `<button type="button" class="copy-btn" data-copy>Copy snippet</button>` : ''}
         </div>
         <p class="remediation-text">${escapeHtml(r.remediationHint)}</p>
         ${
@@ -186,21 +186,23 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlagDrill Resilience Scorecard — ${escapeHtml(safeReport.targetBaseUrl)}</title>
+  <title>FlagDrill Resilience Report | ${escapeHtml(safeReport.targetBaseUrl)}</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --surface: #131c31;
-      --surface-2: #1b2742;
-      --border: #2a3958;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --pass: #22c55e;
-      --fail: #ef4444;
-      --error: #f59e0b;
-      --skipped: #64748b;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --bg: #f6f6f4;
+      --surface: #ffffff;
+      --surface-alt: #f4f4f5;
+      --border: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --text: #18181b;
+      --text-secondary: #3f3f46;
+      --muted: #71717a;
+      --pass: #15803d;
+      --fail: #b91c1c;
+      --error: #b45309;
+      --skipped: #52525b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     }
     * { box-sizing: border-box; }
     body {
@@ -209,181 +211,224 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       color: var(--text);
       font-family: var(--sans);
       line-height: 1.5;
-      padding: 32px 24px 64px;
+      padding: 36px 24px 64px;
+      -webkit-font-smoothing: antialiased;
     }
     .container {
-      max-width: 1120px;
+      max-width: 1080px;
       margin: 0 auto;
     }
     .hero {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       gap: 24px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px 32px;
-      margin-bottom: 28px;
+      border-radius: 8px;
+      padding: 24px 28px;
+      margin-bottom: 20px;
     }
-    .brand {
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: #38bdf8;
+      color: var(--muted);
       margin-bottom: 6px;
     }
     h1 {
-      margin: 0 0 10px;
-      font-size: 28px;
+      margin: 0 0 12px;
+      font-size: 24px;
       font-weight: 700;
+      letter-spacing: -0.02em;
     }
     .meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 18px;
+      gap: 8px 20px;
       color: var(--muted);
-      font-size: 14px;
+      font-size: 13px;
     }
-    .meta strong { color: var(--text); }
+    .meta strong {
+      color: var(--text);
+      font-weight: 600;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
     .score-box {
       display: flex;
       align-items: center;
-      gap: 24px;
-      background: var(--surface-2);
+      gap: 20px;
+      background: var(--surface-alt);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 18px 24px;
+      border-radius: 6px;
+      padding: 14px 20px;
     }
     .score-num {
-      font-size: 46px;
-      font-weight: 800;
+      font-size: 40px;
+      font-weight: 700;
       line-height: 1;
+      font-variant-numeric: tabular-nums;
       color: ${accent};
     }
     .score-sub {
-      font-size: 14px;
+      font-size: 13px;
       color: var(--muted);
     }
-    .score-sub strong { color: var(--text); font-size: 16px; }
-    .pills {
-      display: flex;
-      gap: 10px;
-      margin-top: 8px;
-      flex-wrap: wrap;
+    .score-sub strong {
+      color: var(--text);
+      font-weight: 600;
     }
-    .pill {
+    .counts {
+      display: flex;
+      gap: 12px;
+      margin-top: 6px;
+      flex-wrap: wrap;
       font-size: 12px;
       font-weight: 600;
-      padding: 3px 10px;
-      border-radius: 999px;
-      background: rgba(255,255,255,0.06);
+      font-variant-numeric: tabular-nums;
     }
+    .count-pass { color: var(--pass); }
+    .count-fail { color: var(--fail); }
+    .count-error { color: var(--error); }
+    .count-skipped { color: var(--skipped); }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .filter-btn {
+      background: var(--surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: var(--sans);
+    }
+    .filter-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .filter-btn.active {
+      background: var(--text);
+      color: var(--surface);
+      border-color: var(--text);
+    }
+    .search-input {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      min-width: 220px;
+      font-family: var(--sans);
+    }
+    .search-input:focus {
+      outline: none;
+      border-color: var(--text);
+    }
+
     .cards {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 20px;
+      gap: 14px;
     }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-left-width: 5px;
-      border-radius: 14px;
-      padding: 22px 26px;
+      border-radius: 8px;
+      padding: 20px 22px;
     }
-    .card-pass { border-left-color: var(--pass); }
-    .card-fail { border-left-color: var(--fail); }
-    .card-error { border-left-color: var(--error); }
-    .card-skipped { border-left-color: var(--skipped); opacity: 0.85; }
+    .card-skipped {
+      background: #fafafa;
+    }
     .card-head {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 16px;
-      padding-bottom: 16px;
+      padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
     }
-    .badge {
-      display: inline-block;
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      padding: 4px 10px;
-      border-radius: 6px;
-      margin-bottom: 6px;
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
     }
-    .badge-pass { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
-    .badge-fail { background: rgba(239, 68, 68, 0.16); color: #f87171; }
-    .badge-error { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
-    .badge-skipped { background: rgba(100, 116, 139, 0.22); color: #cbd5e1; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: currentColor;
+    }
+    .badge-pass { color: var(--pass); border-color: #bbf7d0; }
+    .badge-fail { color: var(--fail); border-color: #fecaca; }
+    .badge-error { color: var(--error); border-color: #fde68a; }
+    .badge-skipped { color: var(--skipped); border-color: var(--border); }
+
     .drill-title {
       margin: 0;
-      font-size: 22px;
+      font-size: 17px;
+      font-weight: 600;
       font-family: var(--mono);
     }
     .metrics-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 8px;
     }
     .metric {
-      background: var(--surface-2);
+      background: var(--surface-alt);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 14px;
-      min-width: 96px;
+      border-radius: 6px;
+      padding: 6px 12px;
+      min-width: 88px;
     }
     .metric-label {
       display: block;
-      font-size: 11px;
+      font-size: 10px;
+      font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--muted);
     }
     .metric-value {
-      font-size: 18px;
-      font-weight: 700;
+      font-size: 14px;
+      font-weight: 600;
       font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
     }
     .remediation {
-      margin-top: 16px;
-      background: var(--surface-2);
-      border-radius: 10px;
-      padding: 14px 18px;
-    }
-    .section-label {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-    .remediation-text {
-      margin: 0;
-      font-size: 15px;
-    }
-    .code-fix {
-      margin: 12px 0 0;
-      padding: 12px 14px;
-      background: #090e1a;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow-x: auto;
-      font-family: var(--mono);
-      font-size: 13px;
-      color: #a5f3fc;
-    }
-    .evidence-section {
-      margin-top: 18px;
-    }
-    .evidence-toggle {
-      cursor: pointer;
-      user-select: none;
-      padding: 4px 0;
+      margin-top: 14px;
     }
     .remediation-head {
       display: flex;
@@ -391,97 +436,108 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
       align-items: center;
       gap: 12px;
     }
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .remediation-text {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
     .copy-btn {
       background: var(--surface);
-      color: var(--text);
+      color: var(--text-secondary);
       border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: var(--sans);
+    }
+    .copy-btn:hover {
+      border-color: var(--text);
+      color: var(--text);
+    }
+    .code-fix {
+      margin: 10px 0 0;
+      padding: 12px 14px;
+      background: #18181b;
+      border: 1px solid #27272a;
       border-radius: 6px;
-      padding: 3px 10px;
-      font-size: 12px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #f4f4f5;
+    }
+    .evidence-section {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .evidence-toggle {
       cursor: pointer;
+      user-select: none;
+      margin-bottom: 0;
     }
-    .copy-btn:hover { border-color: #38bdf8; }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-    .filter-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .filter-btn {
-      background: var(--surface);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 6px 14px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .filter-btn.active {
-      background: #1e3a5f;
-      color: #f8fafc;
-      border-color: #38bdf8;
-    }
-    .search-input {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 12px;
+    .empty-note {
+      margin: 8px 0 0;
       font-size: 13px;
-      min-width: 220px;
     }
     .timeline-wrap {
+      margin-top: 10px;
       max-height: 240px;
       overflow-y: auto;
       border: 1px solid var(--border);
-      border-radius: 10px;
-      background: #0d1424;
+      border-radius: 6px;
+      background: var(--surface);
     }
     .timeline {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: 12.5px;
     }
     .timeline th {
       text-align: left;
-      padding: 8px 12px;
-      background: var(--surface-2);
+      padding: 7px 12px;
+      background: var(--surface-alt);
       color: var(--muted);
       font-size: 11px;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.04em;
       position: sticky;
       top: 0;
+      border-bottom: 1px solid var(--border);
     }
     .timeline td {
-      padding: 7px 12px;
-      border-top: 1px solid rgba(42, 57, 88, 0.6);
+      padding: 6px 12px;
+      border-top: 1px solid var(--border);
       vertical-align: top;
     }
     .ts {
       font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
       color: var(--muted);
       white-space: nowrap;
-      width: 120px;
+      width: 115px;
     }
     .ev-name {
       font-family: var(--mono);
       font-weight: 600;
       white-space: nowrap;
-      width: 220px;
+      width: 210px;
     }
     .ev-data code {
       font-family: var(--mono);
       font-size: 12px;
-      color: #cbd5e1;
+      color: var(--text-secondary);
       word-break: break-all;
     }
     .muted { color: var(--muted); }
@@ -491,8 +547,8 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
   <main class="container">
     <section class="hero">
       <div>
-        <div class="brand">FlagDrill Resilience Scorecard</div>
-        <h1>Feature Flag Chaos Report</h1>
+        <div class="eyebrow">FlagDrill Audit Report</div>
+        <h1>Feature Flag Resilience Scorecard</h1>
         <div class="meta">
           <span>Target: <strong>${escapeHtml(safeReport.targetBaseUrl)}</strong></span>
           <span>Flag: <strong>${escapeHtml(safeReport.featureKey)}</strong></span>
@@ -504,11 +560,11 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
         <div class="score-num">${scorecard.scorePercent}%</div>
         <div>
           <div class="score-sub"><strong>${scorecard.passed} / ${executed}</strong> executed passed (skipped excluded)</div>
-          <div class="pills">
-            <span class="pill" style="color:#4ade80">${scorecard.passed} PASS</span>
-            <span class="pill" style="color:#f87171">${scorecard.failed} FAIL</span>
-            <span class="pill" style="color:#fbbf24">${scorecard.errored} ERROR</span>
-            <span class="pill" style="color:#94a3b8">${scorecard.skipped} SKIPPED</span>
+          <div class="counts">
+            <span class="count-pass">${scorecard.passed} PASS</span>
+            <span class="count-fail">${scorecard.failed} FAIL</span>
+            <span class="count-error">${scorecard.errored} ERROR</span>
+            <span class="count-skipped">${scorecard.skipped} SKIPPED</span>
           </div>
         </div>
       </div>
@@ -558,7 +614,7 @@ export function renderHtmlReport(report: FlagdrillRunReport): string {
           if (!pre || !navigator.clipboard) return;
           await navigator.clipboard.writeText(pre.textContent || '');
           const orig = btn.textContent;
-          btn.textContent = 'Copied!';
+          btn.textContent = 'Copied';
           setTimeout(() => { btn.textContent = orig; }, 1500);
         });
       });

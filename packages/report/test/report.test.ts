@@ -73,6 +73,9 @@ describe('@flagdrill/report', () => {
     // XSS payload must be escaped
     expect(html).not.toContain('<script>alert("xss")</script>');
     expect(html).toContain('&lt;script&gt;');
+    // Editorial design hygiene: no coloured left stripe or em dashes
+    expect(html).not.toContain('border-left-width');
+    expect(html).not.toContain('\u2014');
   });
 
   it('renders valid JSON report matching the run structure', () => {
