@@ -258,13 +258,13 @@ app.get('/', async (_req, res) => {
           ? `<div class="status-pill status-ok"><span class="dot"></span>Checkout v2 Active</div>
              <p class="note">One-click express checkout evaluated in-memory via Flagsmith local evaluation and Zod schema validation.</p>
              <div class="actions">
-               <button type="button">Complete Express Order</button>
+               <button type="button" onclick="this.textContent='Order Confirmed';setTimeout(()=>{this.textContent='Complete Express Order';},2000)">Complete Express Order</button>
                <button type="button" class="btn-secondary" onclick="location.reload()">Refresh</button>
              </div>`
           : `<div class="status-pill status-fallback"><span class="dot"></span>${usedFallback ? 'Safe Fallback Active (Checkout v1)' : 'Checkout v1 Active'}</div>
              <p class="note">Graceful fallback served with zero downtime using DefaultFlag and validated fallback bounds.</p>
              <div class="actions">
-               <button type="button">Continue to Billing</button>
+               <button type="button" onclick="this.textContent='Redirecting...';setTimeout(()=>{this.textContent='Continue to Billing';},2000)">Continue to Billing</button>
                <button type="button" class="btn-secondary" onclick="location.reload()">Refresh</button>
              </div>`
       }

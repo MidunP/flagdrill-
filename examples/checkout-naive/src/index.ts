@@ -246,13 +246,13 @@ app.get('/', async (_req, res) => {
           ? `<div class="status-pill status-ok"><span class="dot"></span>Checkout v2 Active</div>
              <p class="note">One-click express flow rendered after a live network call to Flagsmith.</p>
              <div class="actions">
-               <button type="button">Complete Express Order</button>
+               <button type="button" onclick="this.textContent='Order Confirmed';setTimeout(()=>{this.textContent='Complete Express Order';},2000)">Complete Express Order</button>
                <button type="button" class="btn-secondary" onclick="location.reload()">Refresh</button>
              </div>`
           : `<div class="status-pill status-v1"><span class="dot"></span>Legacy Checkout v1</div>
              <p class="note">Standard multi-step checkout flow.</p>
              <div class="actions">
-               <button type="button">Continue to Billing</button>
+               <button type="button" onclick="this.textContent='Redirecting...';setTimeout(()=>{this.textContent='Continue to Billing';},2000)">Continue to Billing</button>
                <button type="button" class="btn-secondary" onclick="location.reload()">Refresh</button>
              </div>`
       }
